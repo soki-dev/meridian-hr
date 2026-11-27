@@ -21,6 +21,23 @@ steht in [`docs/entscheidungen.md`](docs/entscheidungen.md).
 | **Verwaltung** | Standorte, Abteilungen, Zugänge & Rollen, Ortungs- und Freigabe-Einstellungen, Löschfristen, Audit-Log |
 | **Sicherheit** | CSRF-Schutz, strikte CSP, Login-Drosselung, Passwort-Hashing, Session-Härtung, Rechte je Rolle, Bereich und Feld |
 
+### Phase 2
+
+| Bereich | Umfang |
+|---|---|
+| **Recruiting** | Stellen mit Freigabe-Workflow (Vier-Augen-Prinzip, Budget, Gehaltsspanne), Bewerbungs-Pipeline als Kanban, Bewertung nach dokumentierten, gewichteten Kriterien (gleich für alle, gesperrt nach erster Bewertung), Interviews mit iCal-Export, Notizen, Talentpool nur mit Einwilligung, manuelle Erfassung, automatische Löschung nach Frist |
+| **Karriereseite** (öffentlich, `/karriere`) | Stellenliste mit Suche und Standortfilter, Initiativbewerbung, Upload (PDF/Word/Bild), Honeypot und Rate-Limit, Statusseite für Bewerbende mit Zurückziehen und Sofort-Löschen (Art. 17) |
+| **Einstellung** | Ein Klick legt die Personalakte im Status „Onboarding“ an, übernimmt Führungskraft, Abteilung und Standort und startet die passende Checkliste. Bewerbungsunterlagen bleiben bewusst außerhalb der Akte. |
+| **On-/Offboarding** | Checklisten-Vorlagen je Abteilung/Standort mit Fristen relativ zum Stichtag, Zuständigkeiten (HR, IT, Teamleitung, Facility, neue Person, Buddy), „Meine To-dos“, Fortschritt, Überfälligkeit. Offboarding erzeugt automatisch Rückgabe-Aufgaben für ausgegebenes Equipment. |
+| **Dokumente** | Digitale Personalakte mit Uploads (außerhalb des Webroots, Typprüfung), Kategorien, eigene Löschfristen (z. B. Abmahnungen), Postfach für Mitarbeitende mit Lesestatus, eigene Nachweise hochladen |
+| **Vorlagen** | Dokumentvorlagen mit Platzhaltern (`{{mitarbeiter.vorname}}` …), Vorschau, Anpassen, Ablage in der Akte. Werte werden immer maskiert, fehlende Werte markiert. |
+| **Richtlinien** | Veröffentlichen mit Versionen und Lesebestätigung, Übersicht „wer fehlt noch“ |
+| **Dienstreisen** | Antrag, Freigabe durch Teamleitung/HR, Bögen auf dem Globus, Reiseziel wird beim Einstempeln als „Dienstreise“ übernommen, Übersicht Reisesicherheit (Fürsorgepflicht, Zugriff protokolliert) |
+| **Auswertungen** | Headcount nach Abteilung/Standort, Ein-/Austritte und Fluktuation, Krankheitsquote, Stundensaldo, Resturlaub, Recruiting-Trichter, Quellen, Time-to-Hire, CSV-Export. Sensible Kennzahlen nur ab einstellbarer Mindestgruppengröße. |
+| **Organigramm** | Automatisch aus den Vorgesetzten-Beziehungen |
+| **Equipment & Qualifikationen** | Wer hat was (Ausgabe/Rückgabe mit Verlauf), Zertifikate, Scheine und Arbeitserlaubnisse mit Ablaufdatum im Fristen-Radar |
+| **Globus-Ebenen** | Offene Stellen je Standort, heutige Dienstreisen als Bögen und Zielpunkte |
+
 Die Oberfläche gibt es auf Deutsch und Englisch, hell (Standard) und dunkel, und sie funktioniert auf dem Handy.
 
 ### Rollen
@@ -45,7 +62,8 @@ php -S localhost:8000 -t public public/index.php
 Danach <http://localhost:8000> öffnen. Die Login-Seite zeigt Demo-Zugänge für jede Rolle (Passwort `meridian-demo`).
 Alle Personen der Demo-Firma „Nordwind Logistik“ sind erfunden.
 
-Die Datenbank lässt sich so neu aufsetzen:
+Nach einem Update bringt `php bin/migrate.php` die Datenbank auf den neuesten Stand (Migrationen unter `database/migrations/`).
+Die Demo-Datenbank lässt sich so neu aufsetzen:
 
 ```bash
 php bin/install.php --demo --force
@@ -59,7 +77,8 @@ php tests/run.php
 
 Die Tests laufen ohne Abhängigkeiten gegen eine SQLite-Datenbank im Speicher. Sie decken die Fachlogik ab (Feiertage,
 Urlaubstage, ArbZG, Verschlüsselung) und vor allem die Datenschutzregeln: Wer sieht wen auf dem Globus, Krankheitsgründe,
-Feldrechte, Freigabewege und Löschfristen.
+Feldrechte, Freigabewege und Löschfristen. Dazu kommen die Abläufe aus Phase 2: von der Bewerbung bis zur Einstellung,
+Vier-Augen-Freigabe, Löschung von Bewerbungen, Dateirechte, On-/Offboarding, Dienstreisen, Vorlagen und Mindestgruppengrößen.
 
 ## Betrieb auf Strato (oder anderem Shared Hosting)
 
@@ -72,7 +91,7 @@ Feldrechte, Freigabewege und Löschfristen.
    ```
    Das schreibt `config/config.php` mit einem zufälligen Schlüssel (`app_key`). **Diesen Schlüssel sichern:** Ohne ihn
    lassen sich die verschlüsselten Felder nicht mehr lesen.
-3. Cronjob (stündlich) für die Löschfristen einrichten:
+3. Cronjob (stündlich) für die Löschfristen einrichten (inkl. Bewerbungen und Dateien):
    ```bash
    php bin/cron.php
    ```
@@ -89,8 +108,9 @@ src/Domain/        Fachlogik: TimeClock, Globe, Absences, Holidays, WorkTimeRule
 src/Controller/    Seiten-Controller
 templates/         PHP-Templates
 lang/              de.php, en.php
-database/schema.sql  Schema für MariaDB und SQLite
-bin/               install.php, cron.php
+database/migrations/ Schema-Migrationen für MariaDB und SQLite
+storage/uploads/   Hochgeladene Dateien (nicht öffentlich, per .htaccess gesperrt)
+bin/               install.php, migrate.php, cron.php
 tests/run.php      Testlauf
 ```
 

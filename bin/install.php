@@ -49,18 +49,8 @@ if (isset($opts['force']) && $config['db']['driver'] === 'sqlite' && is_file($co
 
 meridian_boot($config);
 
-$exists = false;
-try {
-    Db::value('SELECT COUNT(*) FROM hr_companies');
-    $exists = true;
-} catch (Throwable) {
-}
-if ($exists) {
-    echo "Tabellen existieren bereits – Schema wird nicht erneut angelegt.\n";
-} else {
-    Db::migrate(MERIDIAN_ROOT . '/database/schema.sql');
-    echo "Tabellen angelegt.\n";
-}
+$ran = Db::migrateAll(MERIDIAN_ROOT . '/database/migrations');
+echo $ran ? 'Migrationen ausgeführt: ' . implode(', ', $ran) . "\n" : "Datenbank ist aktuell.\n";
 
 if (isset($opts['demo'])) {
     if ((int)Db::value('SELECT COUNT(*) FROM hr_companies') > 0) {

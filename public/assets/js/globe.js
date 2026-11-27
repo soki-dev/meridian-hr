@@ -46,7 +46,7 @@
     this.colors = {
       ocean: v('--g-ocean'), oceanEdge: v('--g-ocean-edge'), land: v('--g-land'), landStroke: v('--g-land-stroke'),
       grid: v('--g-grid'), night: v('--g-night') || '0,0,0', nightAlpha: parseFloat(v('--g-night-alpha')) || 0.45, glow: v('--g-glow'), label: v('--g-label'),
-      accent: v('--accent'), travel: v('--st-travel'), panel: v('--panel-solid'), muted: v('--muted')
+      accent: v('--accent'), travel: v('--st-travel'), jobs: v('--st-jobs') || '#d6457a', panel: v('--panel-solid'), muted: v('--muted')
     };
   };
 
@@ -370,15 +370,22 @@
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(m.count), x, y + 0.5);
     } else {
-      ctx.strokeStyle = C.muted; ctx.lineWidth = 1.5; ctx.fillStyle = C.panel;
+      ctx.strokeStyle = m.trip ? C.travel : C.muted; ctx.lineWidth = m.trip ? 2.5 : 1.5; ctx.fillStyle = C.panel;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    if (m.badge) {
+      // Ebene „Offene Stellen“: kleines Abzeichen oben rechts
+      var bx = x + r * 0.8, by = y - r * 0.8;
+      ctx.fillStyle = C.jobs; ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '700 9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(m.badge), bx, by + 0.5);
     }
     if (isSel || isHover) {
       ctx.strokeStyle = C.accent; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    if ((m.count && p.z > 0.35) || isSel || isHover) {
+    if (((m.count || m.trip) && p.z > 0.35) || isSel || isHover) {
       return { text: m.label, x: x + r + 6, y: y, dim: m.dim, prio: (isSel || isHover ? 1e6 : 0) + m.count * 10 + p.z };
     }
     return null;

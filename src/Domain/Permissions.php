@@ -33,8 +33,26 @@ final class Permissions
         'tasks.assign'            => ['lead', 'hr', 'hr_lead'],
         // Portal
         'news.publish'            => ['hr', 'hr_lead', 'admin'],
+        'policies.manage'         => ['hr', 'hr_lead'],
+        // Recruiting
+        'jobs.request'            => ['lead', 'hr', 'hr_lead'],
+        'jobs.approve'            => ['hr_lead', 'management'],
+        'recruiting.manage'       => ['hr', 'hr_lead'],
+        'recruiting.participate'  => ['lead'],              // nur Stellen, für die man zuständig ist
+        // On-/Offboarding
+        'onboarding.manage'       => ['hr', 'hr_lead'],
+        'onboarding.it_tasks'     => ['admin'],
+        // Dokumente
+        'documents.manage'        => ['hr', 'hr_lead'],
+        // Dienstreisen
+        'trips.approve_team'      => ['lead'],
+        'trips.approve_all'       => ['hr', 'hr_lead'],
+        'trips.duty_of_care'      => ['hr', 'hr_lead'],
+        // Equipment & Qualifikationen
+        'assets.manage'           => ['admin', 'hr', 'hr_lead'],
+        'qualifications.manage'   => ['hr', 'hr_lead'],
         // Auswertungen (nur aggregiert)
-        'reports.view'            => ['hr_lead', 'management'],
+        'reports.view'            => ['hr', 'hr_lead', 'management'],
         // Verwaltung
         'admin.settings'          => ['admin', 'hr_lead'],
         'admin.users'             => ['admin', 'hr_lead'],

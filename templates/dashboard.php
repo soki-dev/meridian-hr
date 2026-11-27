@@ -59,6 +59,35 @@ $u = Auth::user();
     </section>
   <?php endif; ?>
 
+  <?php if ($openPolicies): ?>
+    <section class="panel panel--accent">
+      <h2><?= e(t('dash.policies_open')) ?></h2>
+      <ul class="list"><?php foreach ($openPolicies as $op): ?><li><a href="/policies/<?= (int)$op['id'] ?>"><?= e($op['title']) ?></a></li><?php endforeach; ?></ul>
+    </section>
+  <?php endif; ?>
+
+  <?php if ($myProcess): ?>
+    <a class="panel panel--accent" href="/onboarding/<?= (int)$myProcess['id'] ?>">
+      <h2><?= e(t('dash.my_' . $myProcess['kind'])) ?></h2>
+      <p class="muted"><?= e(t('dash.my_process_hint', ['d' => fmt_date($myProcess['key_date'])])) ?></p>
+    </a>
+  <?php endif; ?>
+
+  <?php if ($processTasks): ?>
+    <section class="panel">
+      <h2><?= e(t('onboarding.my_tasks')) ?> <span class="badge"><?= count($processTasks) ?></span></h2>
+      <ul class="list"><?php foreach (array_slice($processTasks, 0, 4) as $pt): ?><li><?= e($pt['title']) ?><br><small class="muted"><?= e($pt['first_name'] . ' ' . $pt['last_name']) ?> · <?= e(fmt_date($pt['due_date'])) ?></small></li><?php endforeach; ?></ul>
+      <a class="link" href="/onboarding"><?= e(t('task.all')) ?> →</a>
+    </section>
+  <?php endif; ?>
+
+  <?php if (!empty($nextTrip)): ?>
+    <a class="panel" href="/trips">
+      <h2><?= e(t('dash.next_trip')) ?></h2>
+      <p><span class="ico ico-plane"></span> <strong><?= e($nextTrip['destination_city']) ?></strong> · <?= e(fmt_date($nextTrip['start_date'])) ?> <span class="tag tag--<?= e($nextTrip['status']) ?>"><?= e(t('status.' . $nextTrip['status'])) ?></span></p>
+    </a>
+  <?php endif; ?>
+
   <?php if ($inboxCount): ?>
     <section class="panel panel--accent">
       <h2><?= e(t('nav.inbox')) ?></h2>
@@ -74,7 +103,7 @@ $u = Auth::user();
         <?php foreach ($deadlines as $d): ?>
           <li><span class="date"><?= e(fmt_date($d['date'])) ?></span>
             <a href="/employees/<?= (int)$d['employee_id'] ?>"><?= e($d['name']) ?></a> –
-            <?= e(t('deadline.' . $d['kind'], ['y' => $d['years'] ?? ''])) ?></li>
+            <?= e(t('deadline.' . $d['kind'], ['y' => $d['years'] ?? '', 'what' => $d['what'] ?? ''])) ?></li>
         <?php endforeach; ?>
       </ul>
     </section>

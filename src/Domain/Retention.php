@@ -32,6 +32,15 @@ final class Retention
         }
         $result['time_entries'] = count($ids);
 
+        $result['applications'] = Recruiting::purge($companyId);
+        $result['rate_limits'] = Db::run('DELETE FROM hr_rate_limits WHERE created_at < ?', [gmdate('Y-m-d H:i:s', time() - 86400)])->rowCount();
+        // Dateien mit eigener Löschfrist (z. B. Abmahnungen)
+        $files = Db::all('SELECT id FROM hr_files WHERE company_id = ? AND delete_after IS NOT NULL AND delete_after < ?', [$companyId, gmdate('Y-m-d')]);
+        foreach ($files as $f) {
+            Files::delete((int)$f['id']);
+        }
+        $result['files'] = count($files);
+
         // Anwesenheit ohne offene Buchung darf es nie geben (Sicherheitsnetz)
         $result['stale_presence'] = Db::run(
             'DELETE FROM hr_presence WHERE company_id = ? AND employee_id NOT IN (SELECT employee_id FROM hr_time_entries WHERE ended_at IS NULL)',

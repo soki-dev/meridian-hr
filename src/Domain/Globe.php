@@ -67,6 +67,28 @@ final class Globe
             }
         }
 
+        // Ebene „Offene Stellen“: Anzahl je Standort (öffentliche Information)
+        $jobs = [];
+        foreach (Db::all("SELECT location_id, COUNT(*) AS n, SUM(headcount) AS seats FROM hr_jobs WHERE company_id = ? AND status = 'open' AND location_id IS NOT NULL GROUP BY location_id", [$cid]) as $j) {
+            $jobs[(int)$j['location_id']] = ['jobs' => (int)$j['n'], 'seats' => (int)$j['seats']];
+        }
+        // Ebene „Dienstreisen heute“: genehmigte Reisen, Namen nur für Berechtigte
+        $trips = [];
+        $today = gmdate('Y-m-d');
+        foreach (Db::all("SELECT t.employee_id, t.destination_city, t.destination_location_id, t.lat, t.lng, t.end_date, e.location_id AS home, e.first_name, e.last_name
+                            FROM hr_trips t JOIN hr_employees e ON e.id = t.employee_id
+                           WHERE t.company_id = ? AND t.status = 'approved' AND t.start_date <= ? AND t.end_date >= ?", [$cid, $today, $today]) as $t) {
+            if (!$t['home']) {
+                continue;
+            }
+            $key = $t['home'] . '>' . $t['destination_city'];
+            $trips[$key] ??= ['from' => (int)$t['home'], 'city' => $t['destination_city'], 'lat' => (float)$t['lat'], 'lng' => (float)$t['lng'], 'count' => 0, 'people' => []];
+            $trips[$key]['count']++;
+            if ($namedIds === null || in_array((int)$t['employee_id'], $namedIds, true) || (int)$t['employee_id'] === (int)$user['employee_id']) {
+                $trips[$key]['people'][] = ['name' => $t['first_name'] . ' ' . $t['last_name'], 'until' => $t['end_date']];
+            }
+        }
+
         $team = null;
         if (Permissions::can($user['role'], 'globe.names_team') && $user['employee_id']) {
             $team = self::teamSummary(Team::reports((int)$user['employee_id']));
@@ -77,6 +99,8 @@ final class Globe
             'departments' => $departments,
             'groups' => array_values($byKey),
             'arcs' => array_values($arcs),
+            'jobs' => $jobs,
+            'trips' => array_values($trips),
             'me' => $me,
             'team' => $team,
             'names' => $namedIds === null ? 'all' : ($namedIds ? 'team' : 'none'),

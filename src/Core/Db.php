@@ -95,6 +95,9 @@ final class Db
     public static function tx(callable $fn): mixed
     {
         $pdo = self::pdo();
+        if ($pdo->inTransaction()) {
+            return $fn(); // verschachtelt: äußere Transaktion entscheidet
+        }
         $pdo->beginTransaction();
         try {
             $r = $fn();
@@ -110,6 +113,44 @@ final class Db
     public static function in(array $values): string
     {
         return $values ? implode(',', array_fill(0, count($values), '?')) : 'NULL';
+    }
+
+    /**
+     * Alle noch nicht ausgeführten Migrationen (database/migrations/NNN_name.sql) einspielen.
+     * @return string[] neu ausgeführte Migrationen
+     */
+    public static function migrateAll(string $dir): array
+    {
+        self::pdo()->exec('CREATE TABLE IF NOT EXISTS hr_schema_migrations (name VARCHAR(190) NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL)');
+        $applied = array_column(self::all('SELECT name FROM hr_schema_migrations'), 'name');
+        if (!$applied && self::tableExists('hr_companies')) {
+            // Installation aus der Zeit vor dem Migrationssystem: MVP-Schema gilt als eingespielt
+            self::insert('hr_schema_migrations', ['name' => '001_mvp', 'applied_at' => gmdate('Y-m-d H:i:s')]);
+            $applied[] = '001_mvp';
+        }
+        $files = glob(rtrim($dir, '/') . '/*.sql') ?: [];
+        sort($files);
+        $ran = [];
+        foreach ($files as $file) {
+            $name = basename($file, '.sql');
+            if (in_array($name, $applied, true)) {
+                continue;
+            }
+            self::migrate($file);
+            self::insert('hr_schema_migrations', ['name' => $name, 'applied_at' => gmdate('Y-m-d H:i:s')]);
+            $ran[] = $name;
+        }
+        return $ran;
+    }
+
+    public static function tableExists(string $table): bool
+    {
+        try {
+            self::pdo()->query("SELECT 1 FROM $table LIMIT 1");
+            return true;
+        } catch (\PDOException) {
+            return false;
+        }
     }
 
     /** Schema-Datei für den aktiven Treiber aufbereiten und ausführen. */

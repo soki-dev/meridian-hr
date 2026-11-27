@@ -23,6 +23,12 @@ use Meridian\Domain\Team;
 use Meridian\Domain\TimeClock;
 use Meridian\Domain\VacationCalculator;
 use Meridian\Domain\WorkTimeRules;
+use Meridian\Domain\Recruiting;
+use Meridian\Domain\Onboarding;
+use Meridian\Domain\Files;
+use Meridian\Domain\Trips;
+use Meridian\Domain\DocumentTemplates;
+use Meridian\Domain\Reports;
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
@@ -51,8 +57,10 @@ function throwsDomain(callable $fn, string $code): void
     throw new RuntimeException("DomainException '$code' erwartet");
 }
 
+Files::$dirOverride = sys_get_temp_dir() . '/meridian-test-' . getmypid();
+register_shutdown_function(fn() => array_map('unlink', glob(Files::$dirOverride . '/*') ?: []) && @rmdir(Files::$dirOverride));
 meridian_boot(['app_key' => Crypto::generateKey(), 'db' => ['driver' => 'sqlite', 'path' => ':memory:']]);
-Db::migrate(MERIDIAN_ROOT . '/database/schema.sql');
+Db::migrateAll(MERIDIAN_ROOT . '/database/migrations');
 $demo = DemoSeeder::run();
 $userBy = fn(string $email) => Db::one('SELECT u.id, u.company_id, u.employee_id, u.email, u.role, u.locale, e.first_name, e.last_name, e.location_id, e.department_id, e.manager_id
     FROM hr_users u LEFT JOIN hr_employees e ON e.id = u.employee_id WHERE u.email = ?', [$email]);
@@ -280,6 +288,134 @@ $test('Löschfristen', function () use ($userBy) {
     $r = Retention::run($cid);
     check($r['audit_log'] >= 1, 'altes Protokoll gelöscht');
     same(1, $r['stale_presence'], 'verwaiste Anwesenheit gelöscht');
+});
+
+// ---------- Phase 2 ----------
+$test('Migrationen sind idempotent', function () {
+    same([], Db::migrateAll(MERIDIAN_ROOT . '/database/migrations'));
+});
+$test('Stellenfreigabe mit Vier-Augen-Prinzip', function () use ($userBy) {
+    $lead = $userBy('lead@demo.test');
+    $hrlead = $userBy('hrlead@demo.test');
+    $id = Recruiting::saveJob(null, ['title' => 'Testjob', 'location_id' => null], [['Erfahrung', 2]], $hrlead);
+    same('pending', Recruiting::transitionJob($id, 'submit', $hrlead));
+    throwsDomain(fn() => Recruiting::transitionJob($id, 'approve', $hrlead), 'job.no_self_approval');
+    throwsDomain(fn() => Recruiting::transitionJob($id, 'approve', $lead), 'job.invalid_transition');
+    same('open', Recruiting::transitionJob($id, 'approve', $userBy('gf@demo.test')));
+});
+$test('Bewerbung: Karriereseite bis Einstellung', function () use ($userBy) {
+    $hr = $userBy('hr@demo.test');
+    $lead = $userBy('lead@demo.test');
+    $cid = (int)$hr['company_id'];
+    $job = Db::one("SELECT * FROM hr_jobs WHERE company_id = ? AND hiring_manager_id = ? AND status = 'open' LIMIT 1", [$cid, $lead['employee_id']]);
+    check($job !== null, 'offene Stelle der Teamleitung');
+    $tmp = tempnam(sys_get_temp_dir(), 'cv');
+    file_put_contents($tmp, "%PDF-1.4\n%%EOF\n");
+    [$appId, $token] = Recruiting::apply($cid, (int)$job['id'], ['first_name' => 'Test', 'last_name' => 'Person', 'email' => 'TEST@example.org'],
+        ['name' => 'cv.pdf', 'error' => UPLOAD_ERR_OK, '_path' => $tmp], false);
+    check(strlen($token) === 48, 'Status-Token');
+    same('test@example.org', Db::value('SELECT c.email FROM hr_candidates c JOIN hr_applications a ON a.candidate_id = c.id WHERE a.id = ?', [$appId]));
+    same(1, count(Files::forOwner('application', $appId)), 'Lebenslauf gespeichert');
+    check(Recruiting::canSeeApplication($lead, $appId), 'zuständige Führungskraft sieht Bewerbung');
+    check(!Recruiting::canSeeApplication($userBy('gf@demo.test'), $appId), 'Geschäftsführung nicht pauschal');
+    check(!Recruiting::canSeeApplication($userBy('ma@demo.test'), $appId), 'Mitarbeitende nicht');
+    throwsDomain(fn() => Recruiting::moveStage($appId, 'rejected', $lead), 'error.forbidden'); // Absage nur HR
+    Recruiting::moveStage($appId, 'interview', $lead);
+    $crit = array_map('intval', array_column(Db::all('SELECT id FROM hr_job_criteria WHERE job_id = ?', [$job['id']]), 'id'));
+    Recruiting::rate($appId, [$crit[0] => 5, $crit[1] => 3, 999999 => 5], $lead);
+    same(2, (int)Db::value('SELECT COUNT(*) FROM hr_application_ratings WHERE application_id = ?', [$appId]), 'fremde Kriterien ignoriert');
+    check(Recruiting::score($appId)['avg'] > 3, 'gewichteter Schnitt');
+    throwsDomain(fn() => Recruiting::hire($appId, [], $lead), 'error.forbidden');
+    $empId = Recruiting::hire($appId, ['start_date' => gmdate('Y-m-d', strtotime('+14 days'))], $hr);
+    same('onboarding', Db::value('SELECT status FROM hr_employees WHERE id = ?', [$empId]));
+    same((int)$lead['employee_id'], (int)Db::value('SELECT manager_id FROM hr_employees WHERE id = ?', [$empId]), 'Führungskraft übernommen');
+    $proc = Db::one("SELECT * FROM hr_processes WHERE employee_id = ? AND kind = 'onboarding'", [$empId]);
+    check($proc !== null && Onboarding::progress((int)$proc['id'])['total'] > 5, 'Onboarding mit Aufgaben gestartet');
+    same(0, count(Files::forOwner('employee', $empId)), 'Bewerbungsunterlagen nicht in der Akte');
+    same('closed', Db::value('SELECT status FROM hr_jobs WHERE id = ?', [$job['id']]), 'Stelle mit 1 Platz geschlossen');
+    same('hired', Recruiting::publicStatus('hired'));
+    same('closed', Recruiting::publicStatus('rejected'), 'Absagegrund nicht öffentlich');
+});
+$test('Bewerbungen werden nach Frist gelöscht, Talentpool bleibt', function () use ($userBy) {
+    $cid = (int)$userBy('hr@demo.test')['company_id'];
+    [$a1] = Recruiting::apply($cid, null, ['first_name' => 'Alt', 'last_name' => 'Eins', 'email' => 'a1@example.org'], null, false);
+    [$a2] = Recruiting::apply($cid, null, ['first_name' => 'Pool', 'last_name' => 'Zwei', 'email' => 'a2@example.org'], null, true);
+    Db::run("UPDATE hr_applications SET stage = 'rejected', delete_after = '2000-01-01' WHERE id IN (?, ?)", [$a1, $a2]);
+    Recruiting::purge($cid);
+    same(null, Db::value('SELECT id FROM hr_applications WHERE id = ?', [$a1]), 'abgelaufen gelöscht');
+    same(0, (int)Db::value("SELECT COUNT(*) FROM hr_candidates WHERE email = 'a1@example.org'"), 'Kandidat gelöscht');
+    check((bool)Db::value('SELECT id FROM hr_applications WHERE id = ?', [$a2]), 'Talentpool behalten');
+});
+$test('Dateien: Typprüfung und Sichtbarkeit', function () use ($userBy) {
+    $ma = $userBy('ma@demo.test');
+    throwsDomain(fn() => Files::storeContent("MZ\x90\x00 kein Dokument", 'virus.exe', ['company_id' => $ma['company_id'], 'owner_type' => 'employee', 'owner_id' => $ma['employee_id']]), 'file.type_not_allowed');
+    $payslip = Db::one("SELECT * FROM hr_files WHERE owner_type = 'employee' AND owner_id = ? AND category = 'payslip' LIMIT 1", [$ma['employee_id']]);
+    check(Files::canView($payslip, $ma), 'eigene Abrechnung');
+    check(!Files::canView($payslip, $userBy('lead@demo.test')), 'Teamleitung sieht keine Abrechnung');
+    check(Files::canView($payslip, $userBy('hrlead@demo.test')), 'HR-Leitung');
+    check(!Files::canView($payslip, $userBy('admin@demo.test')), 'IT nicht');
+    check(is_file(Files::dir() . '/' . $payslip['stored_name']), 'Datei liegt außerhalb des Webroots');
+});
+$test('Onboarding: Zuständigkeiten und Abschluss', function () use ($userBy) {
+    $hr = $userBy('hr@demo.test');
+    $ma = $userBy('ma@demo.test');
+    $lead = $userBy('lead@demo.test');
+    $tpl = (int)Db::insert('hr_checklist_templates', ['company_id' => $hr['company_id'], 'kind' => 'onboarding', 'name' => 'Mini']);
+    foreach ([['Laptop', 'it'], ['Begrüßung', 'lead'], ['Unterweisung', 'employee']] as [$t, $r]) {
+        Db::insert('hr_checklist_items', ['template_id' => $tpl, 'title' => $t, 'responsible' => $r, 'due_offset_days' => 0, 'sort' => 0]);
+    }
+    Db::update('hr_employees', ['status' => 'onboarding'], ['id' => $ma['employee_id']]);
+    $pid = Onboarding::start((int)$ma['employee_id'], 'onboarding', $tpl, gmdate('Y-m-d'), null, $hr);
+    throwsDomain(fn() => Onboarding::start((int)$ma['employee_id'], 'onboarding', $tpl, gmdate('Y-m-d'), null, $hr), 'process.already_open');
+    $task = fn(string $r) => (int)Db::value('SELECT id FROM hr_process_tasks WHERE process_id = ? AND responsible = ?', [$pid, $r]);
+    throwsDomain(fn() => Onboarding::toggle($task('lead'), $ma), 'error.forbidden');
+    Onboarding::toggle($task('employee'), $ma);
+    Onboarding::toggle($task('lead'), $lead);
+    throwsDomain(fn() => Onboarding::toggle($task('it'), $lead), 'error.forbidden');
+    Onboarding::toggle($task('it'), $userBy('admin@demo.test'));
+    same('done', Db::value('SELECT status FROM hr_processes WHERE id = ?', [$pid]));
+    same('active', Db::value('SELECT status FROM hr_employees WHERE id = ?', [$ma['employee_id']]), 'nach Onboarding aktiv');
+});
+$test('Offboarding legt Equipment-Rückgaben an', function () use ($userBy) {
+    $hr = $userBy('hr@demo.test');
+    $emp = (int)Db::value('SELECT employee_id FROM hr_assets WHERE employee_id IS NOT NULL AND employee_id NOT IN (SELECT employee_id FROM hr_processes WHERE status = \'open\') LIMIT 1');
+    $pid = Onboarding::start($emp, 'offboarding', null, gmdate('Y-m-d', strtotime('+30 days')), null, $hr);
+    $assets = (int)Db::value('SELECT COUNT(*) FROM hr_assets WHERE employee_id = ?', [$emp]);
+    same($assets, (int)Db::value("SELECT COUNT(*) FROM hr_process_tasks WHERE process_id = ? AND title LIKE 'Rückgabe:%'", [$pid]));
+    check((bool)Db::value('SELECT exit_date FROM hr_employees WHERE id = ?', [$emp]), 'Austrittsdatum gesetzt');
+});
+$test('Dienstreise: Antrag, Freigabe, Globus, Einstempeln', function () use ($userBy, $empOf) {
+    $ma = $userBy('ma@demo.test');
+    $lead = $userBy('lead@demo.test');
+    $emp = $empOf($ma);
+    throwsDomain(fn() => Trips::request($emp, ['city' => 'Atlantis', 'start_date' => gmdate('Y-m-d'), 'end_date' => gmdate('Y-m-d'), 'purpose' => 'x'], $ma), 'trip.unknown_destination');
+    $id = Trips::request($emp, ['city' => 'paris', 'start_date' => gmdate('Y-m-d'), 'end_date' => gmdate('Y-m-d', strtotime('+1 day')), 'purpose' => 'Kunde'], $ma);
+    throwsDomain(fn() => Trips::decide($id, true, '', $ma), 'error.forbidden');
+    same('approved', Trips::decide($id, true, '', $lead));
+    $p = Globe::payload($userBy('gf@demo.test'));
+    $paris = array_values(array_filter($p['trips'], fn($t) => $t['city'] === 'Paris'));
+    check($paris && $paris[0]['count'] >= 1, 'Bogen auf dem Globus');
+    same([], $paris[0]['people'], 'Geschäftsführung ohne Namen');
+    TimeClock::clockIn($emp, ['place' => 'travel']);
+    same('Paris', Db::value('SELECT city FROM hr_presence WHERE employee_id = ?', [$emp['id']]), 'Reiseziel beim Einstempeln');
+    TimeClock::clockOut($emp);
+    Trips::cancel($id, $ma);
+});
+$test('Vorlagen maskieren Werte und markieren Lücken', function () {
+    $html = DocumentTemplates::render("# Hallo {{mitarbeiter.vorname}}\n**{{fehlt.ganz}}** {{mitarbeiter.adresse}}", ['mitarbeiter.vorname' => '<script>x</script>', 'mitarbeiter.adresse' => '']);
+    check(!str_contains($html, '<script>'), 'HTML maskiert');
+    check(str_contains($html, '<h2>') && str_contains($html, '<strong>'), 'Formatierung');
+    same(2, substr_count($html, '<mark>'), 'unbekannter und leerer Platzhalter markiert');
+});
+$test('Auswertungen blenden kleine Gruppen aus', function () use ($userBy) {
+    $cid = (int)$userBy('hr@demo.test')['company_id'];
+    Settings::set($cid, 'reports.min_group', '100');
+    check(array_filter(Reports::sickness($cid), fn($r) => $r['rate'] !== null) === [], 'alles ausgeblendet bei hoher Mindestgröße');
+    Settings::set($cid, 'reports.min_group', '2');
+    check(array_filter(Reports::sickness($cid), fn($r) => $r['rate'] !== null) !== [], 'sonst sichtbar');
+    Settings::set($cid, 'reports.min_group', '5');
+    $m = Reports::movement($cid);
+    check($m['exits'] >= 3, 'Austritte gezählt');
 });
 
 // ---------- Ausführen ----------

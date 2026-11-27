@@ -71,9 +71,41 @@ final class EmployeeController
             'reports' => Db::all('SELECT id, first_name, last_name, job_title FROM hr_employees WHERE manager_id = ? ORDER BY last_name', [$id]),
             'history' => $hr ? Db::all("SELECT a.*, u.email FROM hr_audit_log a LEFT JOIN hr_users u ON u.id = a.user_id
                                         WHERE a.entity = 'employee' AND a.entity_id = ? ORDER BY a.id DESC LIMIT 20", [$id]) : [],
+            'files' => ($own || $hr) ? array_values(array_filter(\Meridian\Domain\Files::forOwner('employee', $id), fn($f) => \Meridian\Domain\Files::canView($f, $u))) : [],
+            'qualifications' => Db::all('SELECT * FROM hr_qualifications WHERE employee_id = ? ORDER BY valid_until IS NULL, valid_until', [$id]),
+            'assets' => ($own || $hr || can('assets.manage')) ? Db::all('SELECT * FROM hr_assets WHERE employee_id = ? ORDER BY type', [$id]) : [],
+            'processes' => Db::all('SELECT * FROM hr_processes WHERE employee_id = ? ORDER BY created_at DESC', [$id]),
+            'docTemplates' => can('documents.manage') ? Db::all('SELECT id, name FROM hr_document_templates WHERE company_id = ? ORDER BY name', [$u['company_id']]) : [],
+            'trips' => ($own || $hr) ? Db::all("SELECT * FROM hr_trips WHERE employee_id = ? AND status IN ('approved','pending') AND end_date >= ? ORDER BY start_date", [$id, gmdate('Y-m-d')]) : [],
             'accessLog' => ($own || can('audit.view')) ? Db::all('SELECT a.area, a.created_at, u.role FROM hr_access_log a JOIN hr_users u ON u.id = a.user_id
                                         WHERE a.employee_id = ? ORDER BY a.id DESC LIMIT 10', [$id]) : [],
         ]);
+    }
+
+    public function addQualification(int $id): void
+    {
+        require_cap('qualifications.manage');
+        $u = $this->user();
+        if (!Team::canSee($u, $id) || input('name') === '') {
+            $this->notFound();
+        }
+        Db::insert('hr_qualifications', ['employee_id' => $id, 'name' => mb_substr(input('name'), 0, 190),
+            'kind' => in_array(input('kind'), ['certificate', 'license', 'permit', 'training', 'skill'], true) ? input('kind') : 'certificate',
+            'valid_until' => input_date('valid_until'), 'created_by' => $u['id'], 'created_at' => now()]);
+        \Meridian\Core\Audit::log('qualification.added', 'employee', $id, ['name' => input('name')]);
+        redirect('/employees/' . $id . '#qualifications');
+    }
+
+    public function deleteQualification(int $id): void
+    {
+        require_cap('qualifications.manage');
+        $q = Db::one('SELECT q.* FROM hr_qualifications q JOIN hr_employees e ON e.id = q.employee_id WHERE q.id = ? AND e.company_id = ?', [$id, $this->user()['company_id']]);
+        if (!$q) {
+            $this->notFound();
+        }
+        Db::run('DELETE FROM hr_qualifications WHERE id = ?', [$id]);
+        \Meridian\Core\Audit::log('qualification.removed', 'employee', (int)$q['employee_id'], ['name' => $q['name']]);
+        redirect('/employees/' . $q['employee_id'] . '#qualifications');
     }
 
     public function create(): void

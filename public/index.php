@@ -80,6 +80,75 @@ $r->get('/privacy/export', [C\PrivacyController::class, 'export']);
 $r->get('/news', [C\NewsController::class, 'index']);
 $r->post('/news', [C\NewsController::class, 'store']);
 
+// Phase 2: Recruiting & Karriereseite
+$r->get('/karriere', [C\CareerController::class, 'index'], true);
+$r->get('/karriere/initiativ', [C\CareerController::class, 'show'], true);
+$r->post('/karriere/initiativ', [C\CareerController::class, 'apply'], true);
+$r->get('/karriere/{id}', [C\CareerController::class, 'show'], true);
+$r->post('/karriere/{id}', [C\CareerController::class, 'apply'], true);
+$r->get('/bewerbung/status', [C\CareerController::class, 'status'], true);
+$r->post('/bewerbung/status', [C\CareerController::class, 'withdraw'], true);
+$r->get('/recruiting', [C\RecruitingController::class, 'index']);
+$r->get('/recruiting/pool', [C\RecruitingController::class, 'pool']);
+$r->post('/recruiting/applications', [C\RecruitingController::class, 'manual']);
+$r->get('/recruiting/jobs/new', [C\RecruitingController::class, 'newJob']);
+$r->post('/recruiting/jobs', [C\RecruitingController::class, 'saveJob']);
+$r->get('/recruiting/jobs/{id}', [C\RecruitingController::class, 'showJob']);
+$r->get('/recruiting/jobs/{id}/edit', [C\RecruitingController::class, 'editJob']);
+$r->post('/recruiting/jobs/{id}', [C\RecruitingController::class, 'saveJob']);
+$r->post('/recruiting/jobs/{id}/action', [C\RecruitingController::class, 'jobAction']);
+$r->get('/recruiting/applications/{id}', [C\RecruitingController::class, 'showApplication']);
+$r->post('/recruiting/applications/{id}/stage', [C\RecruitingController::class, 'stage']);
+$r->post('/recruiting/applications/{id}/rate', [C\RecruitingController::class, 'rate']);
+$r->post('/recruiting/applications/{id}/note', [C\RecruitingController::class, 'note']);
+$r->post('/recruiting/applications/{id}/interview', [C\RecruitingController::class, 'interview']);
+$r->post('/recruiting/applications/{id}/hire', [C\RecruitingController::class, 'hire']);
+$r->post('/recruiting/applications/{id}/delete', [C\RecruitingController::class, 'destroy']);
+$r->get('/recruiting/interviews/{id}/ics', [C\RecruitingController::class, 'ics']);
+
+// On-/Offboarding
+$r->get('/onboarding', [C\OnboardingController::class, 'index']);
+$r->post('/onboarding', [C\OnboardingController::class, 'start']);
+$r->get('/onboarding/templates', [C\OnboardingController::class, 'templates']);
+$r->post('/onboarding/templates', [C\OnboardingController::class, 'saveTemplate']);
+$r->post('/onboarding/items/{id}/delete', [C\OnboardingController::class, 'deleteItem']);
+$r->get('/onboarding/{id}', [C\OnboardingController::class, 'show']);
+$r->post('/onboarding/{id}/cancel', [C\OnboardingController::class, 'cancel']);
+$r->post('/onboarding/{id}/tasks', [C\OnboardingController::class, 'addTask']);
+$r->post('/onboarding/tasks/{id}/toggle', [C\OnboardingController::class, 'toggle']);
+
+// Dokumente, Vorlagen, Richtlinien
+$r->get('/documents', [C\DocumentController::class, 'inbox']);
+$r->get('/documents/templates', [C\DocumentController::class, 'templates']);
+$r->post('/documents/templates', [C\DocumentController::class, 'saveTemplate']);
+$r->post('/employees/{id}/files', [C\DocumentController::class, 'upload']);
+$r->get('/employees/{id}/generate', [C\DocumentController::class, 'generate']);
+$r->post('/employees/{id}/generate', [C\DocumentController::class, 'generate']);
+$r->post('/employees/{id}/qualifications', [C\EmployeeController::class, 'addQualification']);
+$r->post('/qualifications/{id}/delete', [C\EmployeeController::class, 'deleteQualification']);
+$r->get('/files/{id}', [C\DocumentController::class, 'download']);
+$r->post('/files/{id}/delete', [C\DocumentController::class, 'delete']);
+$r->get('/policies', [C\PolicyController::class, 'index']);
+$r->post('/policies', [C\PolicyController::class, 'store']);
+$r->get('/policies/{id}', [C\PolicyController::class, 'show']);
+$r->post('/policies/{id}/ack', [C\PolicyController::class, 'ack']);
+
+// Dienstreisen
+$r->get('/trips', [C\TripController::class, 'index']);
+$r->post('/trips', [C\TripController::class, 'store']);
+$r->get('/trips/overview', [C\TripController::class, 'overview']);
+$r->post('/trips/{id}/cancel', [C\TripController::class, 'cancel']);
+$r->post('/inbox/trip/{id}', [C\InboxController::class, 'trip']);
+$r->post('/inbox/job/{id}', [C\InboxController::class, 'job']);
+
+// Auswertungen, Organigramm, Equipment
+$r->get('/reports', [C\ReportController::class, 'index']);
+$r->get('/reports/export', [C\ReportController::class, 'export']);
+$r->get('/org', [C\OrgController::class, 'index']);
+$r->get('/assets', [C\AssetController::class, 'index']);
+$r->post('/assets', [C\AssetController::class, 'store']);
+$r->post('/assets/{id}/move', [C\AssetController::class, 'move']);
+
 $r->get('/admin', [C\AdminController::class, 'index']);
 $r->post('/admin/settings', [C\AdminController::class, 'settings']);
 $r->post('/admin/locations', [C\AdminController::class, 'location']);

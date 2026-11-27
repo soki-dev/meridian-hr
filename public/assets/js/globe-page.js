@@ -10,6 +10,7 @@
   var detailEl = document.getElementById('globe-detail');
   var filterEl = document.getElementById('globe-filter');
   var data = null, selectedKey = null;
+  var layers = { trips: true, jobs: false };
 
   var globe = new MeridianGlobe(canvas, {
     onSelect: function (m) { selectedKey = m ? m.id : null; renderSide(); }
@@ -53,6 +54,16 @@
         out.push({ key: 'loc:' + l.id, count: 0, status: {}, people: [], lat: l.lat, lng: l.lng, name: l.name, city: l.city, tz: l.timezone, country: l.country });
       }
     });
+    (data.trips || []).forEach(function (t) {
+      if (!out.some(function (g) { return g.city === t.city; })) {
+        out.push({ key: 'trip:' + t.city, count: 0, status: {}, people: [], lat: t.lat, lng: t.lng, name: t.city, city: t.city, tz: null, country: '', tripOnly: true });
+      }
+    });
+    out.forEach(function (g) {
+      var id = g.key.indexOf('loc:') === 0 ? parseInt(g.key.slice(4), 10) : 0;
+      g.jobs = (data.jobs && data.jobs[id]) || null;
+      g.trips = (data.trips || []).filter(function (t) { return t.city === g.city; });
+    });
     return out;
   }
 
@@ -68,19 +79,26 @@
   function update() {
     var q = filterEl.value.trim().toLowerCase();
     var groups = groupsWithMeta();
-    globe.setMarkers(groups.map(function (g) {
+    globe.setMarkers(groups.filter(function (g) { return !g.tripOnly || layers.trips; }).map(function (g) {
       return {
         id: g.key, lat: g.lat, lng: g.lng, count: g.count, label: g.name + (g.count ? ' · ' + g.count : ''),
-        dim: !matches(g, q),
+        dim: !matches(g, q), trip: !!g.tripOnly, badge: layers.jobs && g.jobs ? g.jobs.seats : 0,
         segments: STATUSES.filter(function (s) { return g.status[s]; }).map(function (s) { return { color: statusColor(s), value: g.status[s] }; })
       };
     }));
     var byKey = {};
     groups.forEach(function (g) { byKey[g.key] = g; });
-    globe.setArcs(data.arcs.map(function (a) {
+    var arcs = data.arcs.map(function (a) {
       var from = byKey['loc:' + a.from], to = byKey[a.to];
       return from && to ? { from: { lat: from.lat, lng: from.lng }, to: { lat: to.lat, lng: to.lng }, count: a.count } : null;
-    }).filter(Boolean));
+    }).filter(Boolean);
+    if (layers.trips) {
+      (data.trips || []).forEach(function (t) {
+        var from = byKey['loc:' + t.from];
+        if (from) arcs.push({ from: { lat: from.lat, lng: from.lng }, to: { lat: t.lat, lng: t.lng }, count: t.count, planned: true });
+      });
+    }
+    globe.setArcs(arcs);
     renderKpis(groups);
     renderLegend(groups);
     renderSide();
@@ -127,7 +145,7 @@
     var title = detailEl.querySelector('h2');
     if (!sel) {
       title.textContent = T.locations;
-      var sorted = groups.filter(function (g) { return matches(g, q); }).sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
+      var sorted = groups.filter(function (g) { return !g.tripOnly && matches(g, q); }).sort(function (a, b) { return b.count - a.count || a.name.localeCompare(b.name); });
       listEl.replaceChildren.apply(listEl, sorted.map(function (g) {
         var bars = el('span', { class: 'bars' }, STATUSES.filter(function (s) { return g.status[s]; }).map(function (s) {
           return el('span', { style: 'width:' + (g.status[s] / g.count * 100) + '%;background:' + statusColor(s) });
@@ -162,6 +180,15 @@
         p.languages ? el('p', { text: T.languages + ': ' + p.languages }) : null
       ]));
     });
+    if (sel.jobs) {
+      items.push(el('li', {}, [el('span', { class: 'pill pill--sm pill--jobs' }, [el('span', { class: 'dot' }), sel.jobs.seats + ' ' + T.openJobs]), ' ',
+        el('a', { href: '/karriere?location=' + sel.key.slice(4), target: '_blank', rel: 'noopener', text: T.careerLink + ' ↗' })]));
+    }
+    sel.trips.forEach(function (t) {
+      items.push(el('li', {}, [pill('travel', t.count + ' ' + T.tripsToday)].concat(t.people.map(function (p) {
+        return el('p', { text: p.name + ' · ' + T.until + ' ' + p.until.split('-').reverse().join('.') });
+      }))));
+    });
     if (sel.count > sel.people.length) {
       items.push(el('li', { class: 'muted' }, [el('small', { text: (sel.count - sel.people.length) + ' ' + T.people + ' – ' + T.onlyCounts })]));
     }
@@ -180,6 +207,14 @@
   var spinBtn = document.querySelector('[data-globe=spin]');
   if (spinBtn) spinBtn.setAttribute('aria-pressed', String(globe.spin));
   filterEl.addEventListener('input', update);
+  document.querySelectorAll('[data-layer]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-layer');
+      layers[k] = !layers[k];
+      b.setAttribute('aria-pressed', String(layers[k]));
+      if (data) update();
+    });
+  });
   document.addEventListener('themechange', function () { cs = getComputedStyle(document.documentElement); if (data) update(); });
 
   function load() {

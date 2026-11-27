@@ -23,6 +23,11 @@ $me = Auth::user();
         <legend><?= e(t('nav.absences')) ?></legend>
         <label class="check"><input type="checkbox" name="absence_two_step" value="1"<?= $settings['absence.two_step'] === '1' ? ' checked' : '' ?>> <?= e(t('setting.absence.two_step')) ?></label>
       </fieldset>
+      <fieldset class="stack">
+        <legend><?= e(t('admin.phase2')) ?></legend>
+        <label class="check"><input type="checkbox" name="recruiting_career_page" value="1"<?= $settings['recruiting.career_page'] === '1' ? ' checked' : '' ?>> <?= e(t('setting.recruiting.career_page')) ?></label>
+        <label><?= e(t('setting.reports.min_group')) ?><input type="number" name="reports_min_group" min="2" max="50" value="<?= e($settings['reports.min_group']) ?>"></label>
+      </fieldset>
       <fieldset>
         <legend><?= e(t('privacy.retention')) ?></legend>
         <div class="form-grid">

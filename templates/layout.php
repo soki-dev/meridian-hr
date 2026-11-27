@@ -10,25 +10,49 @@ $path = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/
 $inboxCount = $u ? Inbox::count($u) : 0;
 $presence = $u && $u['employee_id'] ? Db::one('SELECT status FROM hr_presence WHERE employee_id = ?', [$u['employee_id']]) : null;
 $appName = $GLOBALS['config']['app_name'] ?? 'Meridian HR';
+$hasEmp = (bool)($u['employee_id'] ?? null);
+$openPolicies = $hasEmp ? (int)Db::value('SELECT COUNT(*) FROM hr_policies p WHERE p.company_id = ? AND p.requires_ack = 1
+    AND NOT EXISTS (SELECT 1 FROM hr_policy_acks a WHERE a.policy_id = p.id AND a.version = p.version AND a.employee_id = ?)', [$u['company_id'], $u['employee_id']]) : 0;
+$unreadDocs = $hasEmp ? (int)Db::value("SELECT COUNT(*) FROM hr_files WHERE owner_type = 'employee' AND owner_id = ? AND visible_to_employee = 1 AND read_at IS NULL", [$u['employee_id']]) : 0;
+// Gruppierte Navigation: [Überschrift => [[href, key, icon, sichtbar, badge]]]
 $nav = [
-    ['/', 'nav.dashboard', 'home', true],
-    ['/globe', 'nav.globe', 'globe', can('globe.view')],
-    ['/time', 'nav.time', 'clock', (bool)($u['employee_id'] ?? null)],
-    ['/absences', 'nav.absences', 'sun', (bool)($u['employee_id'] ?? null)],
-    ['/absences/calendar', 'nav.calendar', 'calendar', true],
-    ['/tasks', 'nav.tasks', 'check', true],
-    ['/employees', 'nav.employees', 'users', can('employees.view_all') || can('employees.view_team')],
-    ['/inbox', 'nav.inbox', 'inbox', can('absences.approve_team') || can('absences.approve_all')],
-    ['/news', 'nav.news', 'news', true],
-    ['/privacy', 'nav.privacy', 'shield', true],
-    ['/admin', 'nav.admin', 'gear', can('admin.settings') || can('admin.users')],
-    ['/admin/audit', 'nav.audit', 'list', can('audit.view')],
+    '' => [
+        ['/', 'nav.dashboard', 'home', true, 0],
+        ['/globe', 'nav.globe', 'globe', can('globe.view'), 0],
+        ['/inbox', 'nav.inbox', 'inbox', $inboxCount > 0 || can('absences.approve_team') || can('absences.approve_all') || can('jobs.approve'), $inboxCount],
+    ],
+    'nav.group.me' => [
+        ['/time', 'nav.time', 'clock', $hasEmp, 0],
+        ['/absences', 'nav.absences', 'sun', $hasEmp, 0],
+        ['/trips', 'nav.trips', 'plane', $hasEmp, 0],
+        ['/tasks', 'nav.tasks', 'check', true, 0],
+        ['/documents', 'nav.documents', 'file', $hasEmp, $unreadDocs],
+    ],
+    'nav.group.company' => [
+        ['/absences/calendar', 'nav.calendar', 'calendar', true, 0],
+        ['/org', 'nav.org', 'org', true, 0],
+        ['/news', 'nav.news', 'news', true, 0],
+        ['/policies', 'nav.policies', 'book', true, $openPolicies],
+    ],
+    'nav.group.hr' => [
+        ['/employees', 'nav.employees', 'users', can('employees.view_all') || can('employees.view_team'), 0],
+        ['/recruiting', 'nav.recruiting', 'search', can('recruiting.manage') || can('recruiting.participate') || can('jobs.request') || can('jobs.approve'), 0],
+        ['/onboarding', 'nav.onboarding', 'flag', can('onboarding.manage') || can('onboarding.it_tasks') || can('employees.view_team'), 0],
+        ['/trips/overview', 'nav.duty_of_care', 'plane', can('trips.duty_of_care'), 0],
+        ['/assets', 'nav.assets', 'laptop', can('assets.manage'), 0],
+        ['/reports', 'nav.reports', 'chart', can('reports.view'), 0],
+    ],
+    'nav.group.admin' => [
+        ['/privacy', 'nav.privacy', 'shield', true, 0],
+        ['/admin', 'nav.admin', 'gear', can('admin.settings') || can('admin.users'), 0],
+        ['/admin/audit', 'nav.audit', 'list', can('audit.view'), 0],
+    ],
 ];
 $active = function (string $href) use ($path): bool {
     if ($href === '/') {
         return $path === '/';
     }
-    return $path === $href || (str_starts_with($path, $href . '/') && $href !== '/absences' && $href !== '/admin');
+    return $path === $href || (str_starts_with($path, $href . '/') && !in_array($href, ['/absences', '/admin', '/trips'], true));
 };
 $flash = flash();
 ?><!doctype html>
@@ -51,11 +75,14 @@ $flash = flash();
       <span><?= e($appName) ?></span>
     </a>
     <nav aria-label="<?= e(t('a11y.nav')) ?>">
-      <?php foreach ($nav as [$href, $key, $icon, $show]): if (!$show) continue; ?>
+      <?php foreach ($nav as $group => $items): $items = array_filter($items, fn($i) => $i[3]); if (!$items) continue; ?>
+        <?php if ($group): ?><span class="nav-group"><?= e(t($group)) ?></span><?php endif; ?>
+        <?php foreach ($items as [$href, $key, $icon, , $badge]): ?>
         <a href="<?= e($href) ?>" class="<?= $active($href) ? 'is-active' : '' ?>"<?= $active($href) ? ' aria-current="page"' : '' ?>>
           <span class="ico ico-<?= e($icon) ?>" aria-hidden="true"></span><span><?= e(t($key)) ?></span>
-          <?php if ($href === '/inbox' && $inboxCount): ?><span class="badge"><?= $inboxCount ?></span><?php endif; ?>
+          <?php if ($badge): ?><span class="badge"><?= (int)$badge ?></span><?php endif; ?>
         </a>
+        <?php endforeach; ?>
       <?php endforeach; ?>
     </nav>
     <div class="sidebar__foot">

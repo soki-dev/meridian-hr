@@ -35,6 +35,15 @@ final class TimeClock
         }
         $place = in_array($opts['place'] ?? '', self::PLACES, true) ? $opts['place'] : 'office';
         $locationId = $opts['location_id'] ?? null;
+        if ($place === 'travel' && !$locationId && ($trip = Trips::activeFor((int)$employee['id']))) {
+            // Genehmigte Dienstreise: Reiseziel ist eine dienstliche Angabe, keine Ortung
+            if ($trip['destination_location_id']) {
+                $locationId = (int)$trip['destination_location_id'];
+            } else {
+                $opts['trip_city'] = [$trip['destination_city'], (float)$trip['lat'], (float)$trip['lng']];
+            }
+            $opts['place_label'] = $opts['place_label'] ?? null ?: $trip['purpose'];
+        }
         if ($place === 'office' || ($place === 'home' && !$locationId)) {
             // Büro: zugewiesener Standort. Homeoffice: Heimatstandort (keine Privatadresse!)
             $locationId = $locationId ?: ($employee['location_id'] ? (int)$employee['location_id'] : null);
@@ -120,6 +129,9 @@ final class TimeClock
             if ($c) {
                 [$city, $lat, $lng] = [$c['city'], $c['lat'], $c['lng']];
             }
+        }
+        if ($city === null && isset($opts['trip_city'])) {
+            [$city, $lat, $lng] = $opts['trip_city'];
         }
         Db::run('DELETE FROM hr_presence WHERE employee_id = ?', [$employee['id']]);
         Db::insert('hr_presence', [

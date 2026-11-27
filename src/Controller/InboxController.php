@@ -27,6 +27,8 @@ final class InboxController
             'title' => t('nav.inbox'),
             'absences' => $absences,
             'corrections' => Inbox::corrections($u),
+            'trips' => Inbox::trips($u),
+            'jobs' => Inbox::jobs($u),
         ]);
     }
 
@@ -35,6 +37,28 @@ final class InboxController
         try {
             $status = Absences::decide($id, input('decision') === 'approve', input('note'), $this->user());
             flash(t('inbox.absence_' . $status));
+        } catch (\DomainException $e) {
+            $this->domainError($e);
+        }
+        redirect('/inbox');
+    }
+
+    public function trip(int $id): void
+    {
+        try {
+            $status = \Meridian\Domain\Trips::decide($id, input('decision') === 'approve', input('note'), $this->user());
+            flash(t('inbox.trip_' . $status));
+        } catch (\DomainException $e) {
+            $this->domainError($e);
+        }
+        redirect('/inbox');
+    }
+
+    public function job(int $id): void
+    {
+        try {
+            $status = \Meridian\Domain\Recruiting::transitionJob($id, input('decision') === 'approve' ? 'approve' : 'reject', $this->user());
+            flash(t('job.status_now', ['s' => t('job.status.' . $status)]));
         } catch (\DomainException $e) {
             $this->domainError($e);
         }

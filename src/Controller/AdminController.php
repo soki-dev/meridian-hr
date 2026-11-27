@@ -46,13 +46,15 @@ final class AdminController
         $changed = [];
         foreach (Settings::DEFAULTS as $k => $default) {
             $field = str_replace('.', '_', $k);
-            if (!array_key_exists($field, $_POST) && !str_starts_with($k, 'globe.employees') && !str_starts_with($k, 'absence.')) {
+            $checkbox = in_array($k, ['globe.employees_see_names', 'absence.two_step', 'recruiting.career_page'], true);
+            if (!array_key_exists($field, $_POST) && !$checkbox) {
                 continue;
             }
             $v = input($field, '0');
             $v = match ($k) {
                 'globe.max_precision' => in_array($v, ['location', 'city'], true) ? $v : 'location',
-                'globe.employees_see_names', 'absence.two_step' => $v === '1' ? '1' : '0',
+                'globe.employees_see_names', 'absence.two_step', 'recruiting.career_page' => $v === '1' ? '1' : '0',
+                'reports.min_group' => (string)max(2, min(50, (int)$v)),
                 default => (string)max(1, min(36500, (int)$v)),
             };
             if (Settings::get($cid, $k) !== $v) {

@@ -38,9 +38,31 @@ final class Inbox
             array_merge([(int)$user['company_id']], $params));
     }
 
+    public static function trips(array $user): array
+    {
+        $ids = self::approvableIds($user, 'trips');
+        if ($ids === []) {
+            return [];
+        }
+        [$scope, $params] = self::scope($ids, $user);
+        return Db::all("SELECT t.*, e.first_name, e.last_name FROM hr_trips t JOIN hr_employees e ON e.id = t.employee_id
+                         WHERE e.company_id = ? AND t.status = 'pending' $scope ORDER BY t.start_date", array_merge([(int)$user['company_id']], $params));
+    }
+
+    public static function jobs(array $user): array
+    {
+        if (!Permissions::can($user['role'], 'jobs.approve')) {
+            return [];
+        }
+        return Db::all("SELECT j.*, d.name AS department, l.name AS location, u.email AS requester FROM hr_jobs j
+                          LEFT JOIN hr_departments d ON d.id = j.department_id LEFT JOIN hr_locations l ON l.id = j.location_id
+                          LEFT JOIN hr_users u ON u.id = j.requested_by
+                         WHERE j.company_id = ? AND j.status = 'pending' ORDER BY j.updated_at", [(int)$user['company_id']]);
+    }
+
     public static function count(array $user): int
     {
-        return count(self::absences($user)) + count(self::corrections($user));
+        return count(self::absences($user)) + count(self::corrections($user)) + count(self::trips($user)) + count(self::jobs($user));
     }
 
     /** @return int[]|null null = alle außer sich selbst */

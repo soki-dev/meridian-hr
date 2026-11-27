@@ -258,11 +258,246 @@ final class DemoSeeder
                 'author_id' => $users['hr@demo.test'], 'published_at' => gmdate('Y-m-d H:i:s', time() - $k * 86400 * 3)]);
         }
 
+        self::phase2($cid, $ids, $users, $locs, $depts);
+
         return ['company_id' => $cid, 'users' => $users, 'employees' => $ids];
+    }
+
+    /** Demo-Daten für Recruiting, On-/Offboarding, Dokumente, Richtlinien, Reisen, Equipment. */
+    private static function phase2(int $cid, array $ids, array $users, array $locs, array $depts): void
+    {
+        $now = now();
+        $day = fn(int $offset) => gmdate('Y-m-d', strtotime(($offset >= 0 ? '+' : '') . $offset . ' days'));
+        $hr = ['id' => $users['hr@demo.test'], 'company_id' => $cid, 'role' => 'hr', 'employee_id' => $ids['hr'], 'first_name' => 'Deniz', 'last_name' => 'Aydın'];
+        $pdf = fn(string $title) => "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
+            . "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj "
+            . '4 0 obj<</Length ' . (strlen($title) + 30) . ">>stream\nBT /F1 18 Tf 60 780 Td (" . $title . ") Tj ET\nendstream endobj "
+            . "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+
+        // --- Checklisten-Vorlagen ---
+        $tpl = function (string $kind, string $name, ?int $dept, array $items) use ($cid) {
+            $id = Db::insert('hr_checklist_templates', ['company_id' => $cid, 'kind' => $kind, 'name' => $name, 'department_id' => $dept, 'location_id' => null]);
+            foreach ($items as $i => [$title, $resp, $offset]) {
+                Db::insert('hr_checklist_items', ['template_id' => $id, 'title' => $title, 'responsible' => $resp, 'due_offset_days' => $offset, 'sort' => $i]);
+            }
+            return $id;
+        };
+        $onb = $tpl('onboarding', 'Onboarding Standard', null, [
+            ['Arbeitsvertrag unterschrieben zurück', 'hr', -21], ['Personalfragebogen & Steuer-ID einholen', 'hr', -14],
+            ['Laptop & Handy bestellen', 'it', -14], ['E-Mail-Konto und Zugänge anlegen', 'it', -3], ['Zutrittskarte vorbereiten', 'facility', -2],
+            ['Arbeitsplatz einrichten', 'facility', -1], ['Willkommensmail ans Team', 'lead', -1], ['Erster Tag: Begrüßung & Rundgang', 'lead', 0],
+            ['Datenschutz-Unterweisung', 'employee', 3], ['Arbeitsschutz-Unterweisung', 'employee', 5], ['Kaffee mit Buddy', 'buddy', 2],
+            ['Feedbackgespräch nach 30 Tagen', 'lead', 30], ['Ziele für die Probezeit vereinbaren', 'lead', 14], ['Probezeit-Gespräch', 'lead', 150],
+        ]);
+        $tpl('onboarding', 'Onboarding Logistik (Lager)', $depts['Logistik'], [
+            ['Arbeitsvertrag unterschrieben zurück', 'hr', -21], ['Sicherheitsschuhe & Arbeitskleidung', 'facility', -3],
+            ['Staplerschein prüfen', 'hr', -7], ['Gefahrgut-Unterweisung', 'lead', 2], ['Einweisung Lagerverwaltung', 'buddy', 1],
+            ['Ersthelfer & Fluchtwege zeigen', 'lead', 0], ['Feedbackgespräch nach 30 Tagen', 'lead', 30],
+        ]);
+        $off = $tpl('offboarding', 'Offboarding Standard', null, [
+            ['Kündigung bestätigen & Fristen prüfen', 'hr', -30], ['Resturlaub und Überstunden klären', 'hr', -21],
+            ['Übergabe der Aufgaben planen', 'lead', -14], ['Exit-Gespräch führen', 'hr', -7], ['Arbeitszeugnis erstellen', 'hr', -5],
+            ['Zugänge sperren', 'it', 0], ['Zutrittskarte und Schlüssel einsammeln', 'facility', 0], ['Abschied im Team', 'lead', 0],
+            ['Personalakte archivieren (Fristen)', 'hr', 14],
+        ]);
+
+        // --- Stellen & Bewerbungen ---
+        $job = function (string $title, string $dept, string $city, ?string $mgr, string $status, array $extra = []) use ($cid, $depts, $locs, $ids, $users, $now) {
+            $id = Db::insert('hr_jobs', $extra + [
+                'company_id' => $cid, 'title' => $title, 'department_id' => $depts[$dept], 'location_id' => $locs[$city],
+                'hiring_manager_id' => $mgr ? $ids[$mgr] : null, 'employment_type' => 'fulltime', 'remote_ok' => 0,
+                'description' => "Du verstärkst unser Team in $city und arbeitest eng mit Kolleg:innen an mehreren Standorten zusammen.",
+                'requirements' => "Abgeschlossene Ausbildung oder Studium\nErfahrung im Bereich $dept\nGute Deutsch- und Englischkenntnisse",
+                'offer' => "30 Urlaubstage, flexible Arbeitszeiten, Jobrad, Weiterbildungsbudget\nOffene Teams und kurze Wege",
+                'salary_min' => 45000, 'salary_max' => 60000, 'show_salary' => 1, 'headcount' => 1, 'status' => $status,
+                'requested_by' => $users['lead@demo.test'], 'approved_by' => $status === 'open' ? $users['hrlead@demo.test'] : null,
+                'approved_at' => $status === 'open' ? $now : null, 'published_at' => $status === 'open' ? gmdate('Y-m-d H:i:s', strtotime('-20 days')) : null,
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-25 days')), 'updated_at' => $now,
+            ]);
+            foreach ([['Fachliche Erfahrung', 3], ['Kommunikation', 2], ['Arbeitsweise & Organisation', 2], ['Sprachen', 1]] as [$n, $w]) {
+                Db::insert('hr_job_criteria', ['job_id' => $id, 'name' => $n, 'weight' => $w]);
+            }
+            return $id;
+        };
+        $j1 = $job('Fachkraft für Lagerlogistik (m/w/d)', 'Logistik', 'Köln', 'loglead', 'open', ['headcount' => 2, 'salary_min' => 36000, 'salary_max' => 42000]);
+        $j2 = $job('Account Manager Österreich (m/w/d)', 'Vertrieb', 'Wien', 'lead', 'open', ['salary_min' => 52000, 'salary_max' => 65000]);
+        $j3 = $job('Data Engineer (m/w/d)', 'IT', 'Lissabon', 'itlead', 'open', ['remote_ok' => 1, 'salary_min' => 55000, 'salary_max' => 72000]);
+        $job('Kundenberater:in Portugiesisch', 'Kundenservice', 'Lissabon', 'loglead', 'open', ['employment_type' => 'parttime', 'salary_min' => 24000, 'salary_max' => 28000]);
+        $job('Sales Development Representative (m/w/d)', 'Vertrieb', 'München', 'lead', 'pending', ['budget_note' => 'Ersatz für Abgang Q1, im Budget 2027 eingeplant']);
+        $job('Werkstudent:in Marketing', 'Marketing', 'Berlin', null, 'draft', ['employment_type' => 'working_student', 'salary_min' => null, 'salary_max' => null]);
+
+        $people = [
+            [$j1, 'Maximilian', 'Graf', 'Köln', 'new', 'career_page'], [$j1, 'Aleksandra', 'Wiśniewska', 'Leverkusen', 'screening', 'job_board'],
+            [$j1, 'Tobias', 'Kern', 'Bonn', 'interview', 'referral'], [$j1, 'Hakan', 'Demir', 'Köln', 'offer', 'career_page'],
+            [$j1, 'Sabine', 'Ott', 'Düsseldorf', 'rejected', 'job_board'], [$j2, 'Lukas', 'Huber', 'Wien', 'interview', 'linkedin'],
+            [$j2, 'Anna', 'Gruber', 'Graz', 'screening', 'career_page'], [$j2, 'Stefan', 'Mayr', 'Linz', 'new', 'agency'],
+            [$j3, 'Inês', 'Carvalho', 'Porto', 'interview', 'linkedin'], [$j3, 'João', 'Martins', 'Lissabon', 'new', 'career_page'],
+            [$j3, 'Priya', 'Nair', 'Bengaluru', 'screening', 'referral'], [null, 'Felix', 'Brenner', 'Berlin', 'new', 'career_page'],
+        ];
+        $apps = [];
+        foreach ($people as $k => [$jobId, $first, $last, $city, $stage, $src]) {
+            $cand = Db::insert('hr_candidates', ['company_id' => $cid, 'first_name' => $first, 'last_name' => $last,
+                'email' => mb_strtolower(self::ascii($first) . '.' . self::ascii($last)) . '@example.org', 'city' => $city,
+                'talent_pool_until' => $k % 3 === 0 ? $day(700) : null, 'created_at' => gmdate('Y-m-d H:i:s', strtotime('-' . (18 - $k) . ' days'))]);
+            $appId = Db::insert('hr_applications', ['company_id' => $cid, 'job_id' => $jobId, 'candidate_id' => $cand, 'stage' => $stage, 'source' => $src,
+                'message' => "Guten Tag,\nich bewerbe mich mit großem Interesse. Meine Erfahrung passt gut zu Ihren Anforderungen.\nViele Grüße\n$first $last",
+                'available_from' => $day(30 + $k * 3), 'salary_expectation' => 40000 + $k * 2500, 'status_token' => bin2hex(random_bytes(24)),
+                'decided_at' => $stage === 'rejected' ? $now : null, 'delete_after' => $stage === 'rejected' ? $day(180) : null,
+                'rejection_reason' => $stage === 'rejected' ? 'Staplerschein fehlt (Muss-Kriterium)' : null,
+                'created_at' => gmdate('Y-m-d H:i:s', strtotime('-' . (18 - $k) . ' days')), 'updated_at' => $now]);
+            $apps[$k] = $appId;
+            Files::storeContent($pdf("Lebenslauf $first $last (Demo)"), "Lebenslauf_{$last}.pdf", ['company_id' => $cid, 'owner_type' => 'application',
+                'owner_id' => $appId, 'category' => 'application', 'title' => 'Lebenslauf']);
+            Db::insert('hr_audit_log', ['company_id' => $cid, 'user_id' => null, 'action' => 'application.received', 'entity' => 'application', 'entity_id' => $appId, 'details' => null, 'created_at' => $now]);
+            if (in_array($stage, ['interview', 'offer', 'rejected'], true) && $jobId) {
+                foreach (Db::all('SELECT id, weight FROM hr_job_criteria WHERE job_id = ?', [$jobId]) as $c) {
+                    foreach ([$users['hr@demo.test'], $users['lead@demo.test']] as $rater) {
+                        Db::insert('hr_application_ratings', ['application_id' => $appId, 'user_id' => $rater, 'criterion_id' => $c['id'],
+                            'score' => $stage === 'rejected' ? mt_rand(1, 3) : mt_rand(3, 5), 'created_at' => $now]);
+                    }
+                }
+            }
+            if ($stage === 'interview') {
+                Db::insert('hr_interviews', ['application_id' => $appId, 'starts_at' => gmdate('Y-m-d 09:00:00', strtotime('+' . (2 + $k % 4) . ' days')),
+                    'duration_min' => 60, 'place' => $k % 2 ? 'Videocall (Link folgt)' : 'Besprechungsraum 2', 'interviewers' => 'Fachbereich + HR',
+                    'status' => 'planned', 'created_by' => $users['hr@demo.test'], 'created_at' => $now]);
+            }
+        }
+        Db::insert('hr_application_notes', ['application_id' => $apps[3], 'user_id' => $users['hr@demo.test'], 'body' => 'Sehr gutes Gespräch, Staplerschein liegt vor. Angebot mit 39 T€ vorbereitet.', 'created_at' => $now]);
+        Db::insert('hr_application_notes', ['application_id' => $apps[5], 'user_id' => $users['lead@demo.test'], 'body' => 'Kennt den österreichischen Markt gut, bitte zweites Gespräch mit Emily.', 'created_at' => $now]);
+
+        // Eine bereits eingestellte Person im Onboarding (über den normalen Weg)
+        $hiredCand = Db::insert('hr_candidates', ['company_id' => $cid, 'first_name' => 'Jonas', 'last_name' => 'Vogel', 'email' => 'jonas.vogel@example.org', 'city' => 'Köln', 'created_at' => $now]);
+        $hiredApp = Db::insert('hr_applications', ['company_id' => $cid, 'job_id' => $j1, 'candidate_id' => $hiredCand, 'stage' => 'offer', 'source' => 'referral',
+            'available_from' => $day(9), 'status_token' => bin2hex(random_bytes(24)), 'created_at' => gmdate('Y-m-d H:i:s', strtotime('-34 days')), 'updated_at' => $now]);
+        $newEmp = Recruiting::hire($hiredApp, ['start_date' => $day(9), 'buddy_id' => $ids['p4'] ?? null], $hr);
+        $proc = (int)Db::value('SELECT id FROM hr_processes WHERE employee_id = ?', [$newEmp]);
+        foreach (Db::all("SELECT id FROM hr_process_tasks WHERE process_id = ? AND due_date < ?", [$proc, $day(0)]) as $k => $t) {
+            if ($k % 4 !== 3) { // einige erledigt, eine überfällig
+                Db::update('hr_process_tasks', ['done_at' => $now, 'done_by' => $users['hr@demo.test']], ['id' => $t['id']]);
+            }
+        }
+        Employees::setField($newEmp, 'emergency_contact', 'Mara Vogel · +49 171 0000000');
+
+        // Offboarding: Austritt in drei Wochen
+        if (isset($ids['p8'])) {
+            Onboarding::start($ids['p8'], 'offboarding', $off, $day(21), null, $hr);
+        }
+        // Ehemalige (für Fluktuation)
+        foreach ([['Ralf', 'Köhler', 'Logistik', 'Köln', -40], ['Elena', 'Popescu', 'Kundenservice', 'Lissabon', -95], ['Daniel', 'Weiß', 'Vertrieb', 'München', -200]] as [$f, $l, $d, $c, $off2]) {
+            Db::insert('hr_employees', ['company_id' => $cid, 'first_name' => $f, 'last_name' => $l, 'department_id' => $depts[$d], 'location_id' => $locs[$c],
+                'entry_date' => '2019-04-01', 'exit_date' => $day($off2), 'status' => 'left', 'city_consent' => 0, 'created_at' => $now, 'updated_at' => $now]);
+        }
+
+        // --- Dokumentvorlagen ---
+        foreach ([
+            ['Arbeitsbescheinigung', 'certificate', "# Arbeitsbescheinigung\n\n{{firma.name}}, {{heute}}\n\nHiermit bestätigen wir, dass **{{mitarbeiter.anrede_name}}**, geboren am {{mitarbeiter.geburtsdatum}}, seit dem {{mitarbeiter.eintritt}} in unserem Unternehmen als {{mitarbeiter.position}} beschäftigt ist.\n\nDas Arbeitsverhältnis ist {{vertrag.ende}}. Die regelmäßige wöchentliche Arbeitszeit beträgt {{vertrag.wochenstunden}} Stunden ({{vertrag.modell}}).\n\nDiese Bescheinigung wird auf Wunsch zur Vorlage bei Behörden ausgestellt.\n\n\n{{absender.name}}\nPersonalabteilung"],
+            ['Bestätigung Änderung Wochenarbeitszeit', 'contract', "# Änderung Ihrer Arbeitszeit\n\n{{firma.name}}, {{heute}}\n\nLiebe:r {{mitarbeiter.vorname}} {{mitarbeiter.nachname}},\n\nwir bestätigen die Änderung Ihrer regelmäßigen wöchentlichen Arbeitszeit auf **{{vertrag.wochenstunden}} Stunden**. Ihr Urlaubsanspruch beträgt {{vertrag.urlaubstage}} Tage pro Jahr.\n\nAlle übrigen Bestimmungen Ihres Arbeitsvertrags bleiben unverändert.\n\nMit freundlichen Grüßen\n{{absender.name}}"],
+            ['Einladung Exit-Gespräch', 'letter', "# Einladung zum Abschlussgespräch\n\nLiebe:r {{mitarbeiter.vorname}},\n\nzum Ende Ihrer Tätigkeit am {{mitarbeiter.austritt}} möchten wir uns gern Zeit für ein offenes Abschlussgespräch nehmen. Ihr Feedback hilft uns, besser zu werden. Das Gespräch ist freiwillig.\n\nHerzliche Grüße\n{{absender.name}}"],
+            ['Zwischenzeugnis (Entwurf)', 'reference', "# Zwischenzeugnis\n\n{{mitarbeiter.anrede_name}}, geboren am {{mitarbeiter.geburtsdatum}}, ist seit dem {{mitarbeiter.eintritt}} als {{mitarbeiter.position}} in der Abteilung {{mitarbeiter.abteilung}} am Standort {{mitarbeiter.stadt}} für uns tätig.\n\n[Aufgabenbeschreibung ergänzen]\n\n[Leistungs- und Verhaltensbeurteilung ergänzen]\n\nDieses Zwischenzeugnis wird auf Wunsch von {{mitarbeiter.vorname}} {{mitarbeiter.nachname}} ausgestellt.\n\n{{mitarbeiter.stadt}}, {{heute}}\n\n{{absender.name}}"],
+        ] as [$name, $cat, $body]) {
+            Db::insert('hr_document_templates', ['company_id' => $cid, 'name' => $name, 'category' => $cat, 'body' => $body, 'updated_by' => $users['hr@demo.test'], 'updated_at' => $now]);
+        }
+
+        // --- Dokumente in Personalakten ---
+        foreach (['Oktober', 'November'] as $m) {
+            Files::storeContent($pdf("Gehaltsabrechnung $m 2026 (Demo)"), "Gehaltsabrechnung_$m.pdf", ['company_id' => $cid, 'owner_type' => 'employee', 'owner_id' => $ids['ma'],
+                'category' => 'payslip', 'title' => "Gehaltsabrechnung $m 2026", 'visible_to_employee' => 1, 'uploaded_by' => $users['hrlead@demo.test']]);
+        }
+        Db::run("UPDATE hr_files SET read_at = ? WHERE owner_id = ? AND title LIKE '%Oktober%'", [$now, $ids['ma']]);
+        Files::storeContent($pdf('Arbeitsvertrag Lisa Morgenstern (Demo)'), 'Arbeitsvertrag.pdf', ['company_id' => $cid, 'owner_type' => 'employee', 'owner_id' => $ids['ma'],
+            'category' => 'contract', 'title' => 'Arbeitsvertrag', 'visible_to_employee' => 1, 'uploaded_by' => $users['hr@demo.test']]);
+
+        // --- Richtlinien ---
+        $pol = [];
+        foreach ([
+            ['Datenschutz im Arbeitsalltag', "Personenbezogene Daten verarbeiten wir nur, soweit es für die jeweilige Aufgabe nötig ist.\n\n1. Bildschirm sperren, wenn du den Platz verlässt.\n2. Keine Kundendaten in private Cloud-Dienste.\n3. Verdacht auf Datenpanne sofort an datenschutz@nordwind.example melden.\n\nFragen? Nils Petersen (Datenschutzbeauftragter) hilft gern.", 1],
+            ['Homeoffice-Richtlinie', "Mobiles Arbeiten ist nach Absprache mit der Teamleitung bis zu drei Tage pro Woche möglich.\n\nBeim Einstempeln wählst du „Homeoffice“. Angezeigt wird dabei nur dein Heimatstandort, nie deine Adresse.\n\nArbeitsschutz: Bitte achte auf einen ergonomischen Arbeitsplatz.", 1],
+            ['Reisekostenrichtlinie', "Dienstreisen werden vorab in Meridian HR beantragt und von der Teamleitung freigegeben.\n\nBahn vor Flug bei Strecken unter 600 km. Hotels bis 140 € pro Nacht.\n\nVerpflegungspauschalen nach den aktuellen steuerlichen Sätzen.", 0],
+        ] as [$title, $body, $ack]) {
+            $pol[] = Db::insert('hr_policies', ['company_id' => $cid, 'title' => $title, 'body' => $body, 'version' => 1, 'requires_ack' => $ack,
+                'published_at' => gmdate('Y-m-d H:i:s', strtotime('-' . (count($pol) * 10 + 5) . ' days')), 'author_id' => $users['hr@demo.test']]);
+        }
+        foreach (array_slice(array_values($ids), 0, 30) as $k => $eid) {
+            if ($eid !== $ids['ma']) {
+                Db::insert('hr_policy_acks', ['policy_id' => $pol[0], 'version' => 1, 'employee_id' => $eid, 'acknowledged_at' => $now]);
+            }
+            if ($k % 2 === 0) {
+                Db::insert('hr_policy_acks', ['policy_id' => $pol[1], 'version' => 1, 'employee_id' => $eid, 'acknowledged_at' => $now]);
+            }
+        }
+
+        // --- Dienstreisen ---
+        $trip = function (string $key, ?string $locCity, string $city, string $country, float $lat, float $lng, int $from, int $to, string $purpose, string $status, string $tr = 'train') use ($cid, $ids, $locs, $day, $now, $users) {
+            Db::insert('hr_trips', ['company_id' => $cid, 'employee_id' => $ids[$key], 'destination_location_id' => $locCity ? $locs[$locCity] : null,
+                'destination_city' => $city, 'destination_country' => $country, 'lat' => $lat, 'lng' => $lng, 'start_date' => $day($from), 'end_date' => $day($to),
+                'purpose' => $purpose, 'transport' => $tr, 'estimated_cost' => 300 + abs($from) * 40, 'status' => $status,
+                'decided_by' => $status === 'approved' ? $users['lead@demo.test'] : null, 'decided_at' => $status === 'approved' ? $now : null, 'created_at' => $now]);
+        };
+        $trip('us', null, 'Toronto', 'CA', 43.65, -79.38, -1, 2, 'Kundentermin Great Lakes Freight', 'approved', 'plane');
+        $trip('sg', null, 'Tokio', 'JP', 35.68, 139.69, 0, 3, 'Messe Logistics Asia', 'approved', 'plane');
+        $trip('pt', null, 'Madrid', 'ES', 40.42, -3.70, -2, 1, 'Partnerworkshop Iberia', 'approved', 'plane');
+        $trip('ma', 'Wien', 'Wien', 'AT', 48.21, 16.37, 12, 14, 'Übergabe Key Accounts Österreich', 'pending');
+        $trip('br_sales', null, 'Buenos Aires', 'AR', -34.60, -58.38, 8, 11, 'Rahmenvertrag LATAM', 'pending', 'plane');
+        $trip('lead', 'Zürich', 'Zürich', 'CH', 47.38, 8.54, 20, 21, 'Quartalsgespräch Vertrieb Schweiz', 'approved');
+
+        // --- Equipment ---
+        $n = 0;
+        foreach ($ids as $key => $eid) {
+            if (!str_starts_with((string)$key, 'p') || $n++ < 40) {
+                Db::insert('hr_assets', ['company_id' => $cid, 'type' => 'laptop', 'label' => $n % 3 ? 'ThinkPad T14' : 'MacBook Air 13″', 'serial_no' => sprintf('NW-LT-%04d', 100 + $n),
+                    'employee_id' => $eid, 'issued_at' => '2025-0' . (1 + $n % 9) . '-15', 'created_at' => $now]);
+                if ($n % 4 === 0) {
+                    Db::insert('hr_assets', ['company_id' => $cid, 'type' => 'phone', 'label' => 'iPhone 15', 'serial_no' => sprintf('NW-PH-%04d', 100 + $n),
+                        'employee_id' => $eid, 'issued_at' => '2025-06-01', 'created_at' => $now]);
+                }
+            }
+        }
+        foreach (['ThinkPad T14', 'ThinkPad T14', 'Monitor 27″', 'Zutrittskarte Reserve'] as $k => $label) {
+            Db::insert('hr_assets', ['company_id' => $cid, 'type' => str_starts_with($label, 'Monitor') ? 'monitor' : (str_starts_with($label, 'Zutritt') ? 'card' : 'laptop'),
+                'label' => $label, 'serial_no' => sprintf('NW-ST-%03d', $k + 1), 'note' => 'Lager IT Hamburg', 'created_at' => $now]);
+        }
+
+        // --- Qualifikationen ---
+        foreach ([['loglead', 'Staplerschein', 'license', $day(25)], ['loglead', 'Ersthelfer:in', 'training', $day(400)], ['br', 'Gefahrgutbeauftragte', 'certificate', $day(-5)],
+                  ['sg', 'Employment Pass Singapur', 'permit', $day(45)], ['itlead', 'ITIL Foundation', 'certificate', null], ['ma', 'Englisch C1', 'skill', null]] as [$key, $name, $kind, $until]) {
+            Db::insert('hr_qualifications', ['employee_id' => $ids[$key], 'kind' => $kind, 'name' => $name, 'valid_until' => $until, 'created_by' => $users['hr@demo.test'], 'created_at' => $now]);
+        }
+
+        // --- Zeitbuchungen der letzten vier Wochen (für Auswertungen) ---
+        $empIds = array_map('intval', array_column(Db::all("SELECT id FROM hr_employees WHERE company_id = ? AND status = 'active' AND id <> ?", [$cid, $ids['ma']]), 'id'));
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        foreach ($empIds as $k => $eid) {
+            $long = $k % 9 === 0; // einige Vielarbeitende
+            for ($d = 28; $d >= 1; $d--) {
+                $ts = strtotime("-$d days");
+                if ((int)gmdate('N', $ts) > 5 || mt_rand(1, 100) <= 6) {
+                    continue;
+                }
+                $start = gmdate('Y-m-d', $ts) . sprintf(' %02d:%02d:00', 6 + mt_rand(0, 2), mt_rand(0, 59));
+                $minutes = ($long ? mt_rand(560, 640) : mt_rand(440, 530)) + 30;
+                $end = gmdate('Y-m-d H:i:s', strtotime($start) + $minutes * 60);
+                $tid = Db::insert('hr_time_entries', ['employee_id' => $eid, 'started_at' => $start, 'ended_at' => $end, 'work_place' => mt_rand(1, 3) === 1 ? 'home' : 'office',
+                    'source' => 'web', 'created_at' => $start]);
+                $bs = gmdate('Y-m-d H:i:s', strtotime($start) + 240 * 60);
+                Db::insert('hr_breaks', ['time_entry_id' => $tid, 'started_at' => $bs, 'ended_at' => gmdate('Y-m-d H:i:s', strtotime($bs) + ($long ? 45 : 30) * 60)]);
+            }
+        }
+        $pdo->commit();
+
+        // --- Vergangene Krankmeldungen (für die aggregierte Quote) ---
+        $sick = (int)Db::value("SELECT id FROM hr_absence_types WHERE company_id = ? AND code = 'sick'", [$cid]);
+        foreach (array_slice(array_values($ids), 10, 14) as $k => $eid) {
+            $s = $day(-10 - $k * 5);
+            $e = $day(-10 - $k * 5 + 1 + $k % 3);
+            Db::insert('hr_absences', ['employee_id' => $eid, 'type_id' => $sick, 'start_date' => $s, 'end_date' => $e, 'half_day' => 0,
+                'days' => VacationCalculator::workingDays($s, $e), 'status' => 'reported', 'created_at' => $now]);
+        }
     }
 
     private static function ascii(string $s): string
     {
-        return strtr($s, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss', 'ı' => 'i', 'á' => 'a', 'é' => 'e', 'ó' => 'o', 'ã' => 'a', 'Ä' => 'Ae', 'Ö' => 'Oe', 'Ü' => 'Ue']);
+        return strtr($s, ['ś' => 's', 'ê' => 'e', 'ç' => 'c', 'â' => 'a', 'ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss', 'ı' => 'i', 'á' => 'a', 'é' => 'e', 'ó' => 'o', 'ã' => 'a', 'Ä' => 'Ae', 'Ö' => 'Oe', 'Ü' => 'Ue']);
     }
 }

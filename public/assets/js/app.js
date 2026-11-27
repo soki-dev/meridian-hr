@@ -44,6 +44,22 @@
     f.addEventListener('submit', function (ev) { if (!confirm(f.getAttribute('data-confirm'))) ev.preventDefault(); });
   });
 
+  // Bestätigung für einzelne Knöpfe
+  $$('[data-confirm-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function (ev) { if (!confirm(btn.getAttribute('data-confirm-btn'))) ev.preventDefault(); });
+  });
+
+  // Platzhalter in Vorlagen einfügen
+  $$('[data-insert]').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var ta = $('#tpl-body');
+      if (!ta) return;
+      var v = chip.getAttribute('data-insert'), s = ta.selectionStart, e = ta.selectionEnd;
+      ta.value = ta.value.slice(0, s) + v + ta.value.slice(e);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = s + v.length;
+    });
+  });
+
   // Geschützte Werte erst auf Klick zeigen
   $$('[data-reveal]').forEach(function (b) {
     b.addEventListener('click', function () {

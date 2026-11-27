@@ -43,6 +43,13 @@ final class Deadlines
                 }
             }
         }
+        $qual = Db::all("SELECT q.employee_id, q.name, q.kind, q.valid_until, e.first_name, e.last_name FROM hr_qualifications q JOIN hr_employees e ON e.id = q.employee_id
+                          WHERE e.company_id = ? AND e.status <> 'left' AND q.valid_until IS NOT NULL AND q.valid_until <= ? $scope",
+            array_merge([(int)$user['company_id'], $until], $params));
+        foreach ($qual as $q) {
+            $out[] = ['date' => $q['valid_until'], 'kind' => $q['valid_until'] < $today ? 'qualification_expired' : ($q['kind'] === 'permit' ? 'permit' : 'qualification'),
+                'employee_id' => (int)$q['employee_id'], 'name' => $q['first_name'] . ' ' . $q['last_name'], 'what' => $q['name']];
+        }
         usort($out, fn($a, $b) => strcmp($a['date'], $b['date']));
         return $out;
     }

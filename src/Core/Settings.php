@@ -13,7 +13,12 @@ final class Settings
         'globe.employees_see_names' => '0',
         // Urlaubsfreigabe zweistufig (Teamleitung -> HR)?
         'absence.two_step' => '0',
+        // Recruiting
+        'recruiting.career_page' => '1',
+        // Auswertungen: Mindestgruppengröße (keine Rückschlüsse auf Einzelne)
+        'reports.min_group' => '5',
         // Löschfristen in Tagen
+        'retention.applications_days' => '180',
         'retention.audit_days' => '3650',
         'retention.access_days' => '730',
         'retention.login_attempts_days' => '1',

@@ -39,3 +39,25 @@ einfachste Variante gewählt. Alles hier lässt sich später ändern. Bitte prü
 3. 2FA und SSO (OIDC: Microsoft/Google).
 4. Phase 2 der Roadmap: Recruiting mit Karriereseite, On-/Offboarding, Dokumente & Vorlagen, Dienstreisen mit Reiseantrag.
 5. E-Mail-Benachrichtigungen (Anträge, Fristen) über den Cronjob.
+
+## Phase 2: Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Karriereseite | Öffentlich unter `/karriere`, abschaltbar. Bei mehreren Firmen bestimmt `public_company_id` in der Konfiguration, welche gezeigt wird. |
+| Bewerbungsdaten | Löschung 180 Tage nach Abschluss (einstellbar), Talentpool 2 Jahre nur mit Einwilligung. Bewerbende können jederzeit selbst zurückziehen oder alles sofort löschen. |
+| Wer sieht Bewerbungen? | HR und die zuständige Führungskraft der Stelle. Die Geschäftsführung gibt Stellen frei, sieht aber keine Bewerbungsdaten. Absagen verschickt nur HR. |
+| Bewertung | Kriterien je Stelle mit Gewichtung, nach der ersten Bewertung gesperrt (gleiche Maßstäbe, AGG). Keine KI, keine automatische Vorauswahl. |
+| Stellenfreigabe | Vier-Augen-Prinzip: Die eigene Anfrage kann nur die Geschäftsführung selbst freigeben. |
+| E-Mails | Noch kein Mailversand (Absagen, Einladungen, Erinnerungen). Interviews gibt es als `.ics`-Datei. Mailversand kommt mit dem Mailer aus Soko. |
+| Dokumente | Erzeugte Dokumente werden als HTML abgelegt (druckbar, als PDF speicherbar über den Browser). Eine echte PDF-Erzeugung und E-Signatur sind offen. |
+| Dateien | Nur PDF, Word, PNG, JPG bis 10 MB; Ablage außerhalb des Webroots; Gehaltsabrechnungen und Abmahnungen nur für HR und die Person selbst. |
+| Reisesicherheit | Übersicht nur für HR, jeder Aufruf wird protokolliert. Reisehinweise verlinken auf das Auswärtige Amt (keine automatische Abfrage). |
+| Auswertungen | Mindestgruppengröße 5 (einstellbar) für Krankheitsquote, Überstunden und Resturlaub. Keine Einzelauswertungen. Equal-Pay-Auswertung folgt mit Phase 3 (Vergütung). |
+
+## Nächste Schritte nach Phase 2
+
+1. Mailversand und Erinnerungen per Cronjob (neue Bewerbung, Interview, fällige Onboarding-Schritte, ablaufende Zertifikate)
+2. Phase 3: Performance & Feedback, Lernen, Schichtplanung, Spesen, Lohn-Export (DATEV), KI-Assistent mit Freigabe
+3. PDF-Erzeugung und E-Signatur für Verträge und Bescheinigungen
+4. 2FA und SSO

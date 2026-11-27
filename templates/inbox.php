@@ -55,4 +55,37 @@ $u = Auth::user();
       </article>
     <?php endforeach; ?>
   </section>
+
+  <?php if ($jobs): ?>
+  <section class="panel span-3">
+    <h2><?= e(t('inbox.jobs')) ?> <span class="badge"><?= count($jobs) ?></span></h2>
+    <?php foreach ($jobs as $j): ?>
+      <article class="request">
+        <div class="grow"><a href="/recruiting/jobs/<?= (int)$j['id'] ?>"><strong><?= e($j['title']) ?></strong></a>
+          · <?= e(implode(' · ', array_filter([$j['department'], $j['location'], t('job.seats_n', ['n' => (int)$j['headcount']])]))) ?>
+          <?php if ($j['salary_min']): ?> · <?= e(number_format((int)$j['salary_min'], 0, ',', '.')) ?>–<?= e(number_format((int)$j['salary_max'], 0, ',', '.')) ?> €<?php endif; ?>
+          <p class="muted"><?= e(t('inbox.requested_by', ['u' => $j['requester'] ?? '–'])) ?><?= $j['budget_note'] ? ' · ' . e($j['budget_note']) : '' ?></p></div>
+        <form method="post" action="/inbox/job/<?= (int)$j['id'] ?>" class="row"><?= Csrf::field() ?>
+          <button class="btn" name="decision" value="reject"><?= e(t('inbox.reject')) ?></button>
+          <button class="btn btn--primary" name="decision" value="approve"><?= e(t('inbox.approve_publish')) ?></button></form>
+      </article>
+    <?php endforeach; ?>
+  </section>
+  <?php endif; ?>
+
+  <section class="panel span-3">
+    <h2><?= e(t('inbox.trips')) ?> <span class="badge"><?= count($trips) ?></span></h2>
+    <?php if (!$trips): ?><p class="muted"><?= e(t('inbox.empty')) ?></p><?php endif; ?>
+    <?php foreach ($trips as $tr): ?>
+      <article class="request">
+        <div class="grow"><strong><?= e($tr['first_name'] . ' ' . $tr['last_name']) ?></strong> → <?= e($tr['destination_city']) ?> (<?= e($tr['destination_country']) ?>)
+          · <?= e(fmt_date($tr['start_date'])) ?> – <?= e(fmt_date($tr['end_date'])) ?> · <?= e(t('transport.' . $tr['transport'])) ?><?= $tr['estimated_cost'] ? ' · ~' . (int)$tr['estimated_cost'] . ' €' : '' ?>
+          <p class="muted">„<?= e($tr['purpose']) ?>“</p></div>
+        <form method="post" action="/inbox/trip/<?= (int)$tr['id'] ?>" class="row"><?= Csrf::field() ?>
+          <input name="note" placeholder="<?= e(t('inbox.note_ph')) ?>" maxlength="255" aria-label="<?= e(t('inbox.note_ph')) ?>">
+          <button class="btn" name="decision" value="reject"><?= e(t('inbox.reject')) ?></button>
+          <button class="btn btn--primary" name="decision" value="approve"><?= e(t('inbox.approve')) ?></button></form>
+      </article>
+    <?php endforeach; ?>
+  </section>
 </div>
