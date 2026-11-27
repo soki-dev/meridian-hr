@@ -1,0 +1,6 @@
+/config/config.php
+/storage/*
+!/storage/.gitkeep
+!/storage/.htaccess
+*.sqlite
+.DS_Store

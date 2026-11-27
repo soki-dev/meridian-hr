@@ -1,0 +1,8 @@
+# Falls der Webspace nicht direkt auf public/ zeigen kann (z. B. Strato-Standard):
+# alles nach public/ umleiten und interne Ordner sperren.
+Options -Indexes
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(config|src|templates|lang|database|bin|tests|storage|docs)(/|$) - [F,L]
+  RewriteRule ^(?!public/)(.*)$ public/$1 [L]
+</IfModule>
