@@ -4,6 +4,7 @@ use Meridian\Core\Csrf;
 use Meridian\Core\Db;
 use Meridian\Core\I18n;
 use Meridian\Domain\Inbox;
+use Meridian\Domain\Modules;
 
 $u = Auth::user();
 $path = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
@@ -26,6 +27,8 @@ $nav = [
         ['/absences', 'nav.absences', 'sun', $hasEmp, 0],
         ['/trips', 'nav.trips', 'plane', $hasEmp, 0],
         ['/tasks', 'nav.tasks', 'check', true, 0],
+        ['/performance', 'nav.performance', 'target', true, 0],
+        ['/expenses', 'nav.expenses', 'receipt', $hasEmp, 0],
         ['/documents', 'nav.documents', 'file', $hasEmp, $unreadDocs],
     ],
     'nav.group.company' => [
@@ -75,7 +78,7 @@ $flash = flash();
       <span><?= e($appName) ?></span>
     </a>
     <nav aria-label="<?= e(t('a11y.nav')) ?>">
-      <?php foreach ($nav as $group => $items): $items = array_filter($items, fn($i) => $i[3]); if (!$items) continue; ?>
+      <?php foreach ($nav as $group => $items): $items = array_filter($items, fn($i) => $i[3] && !Modules::blocks((int)$u['company_id'], $i[0])); if (!$items) continue; ?>
         <?php if ($group): ?><span class="nav-group"><?= e(t($group)) ?></span><?php endif; ?>
         <?php foreach ($items as [$href, $key, $icon, , $badge]): ?>
         <a href="<?= e($href) ?>" class="<?= $active($href) ? 'is-active' : '' ?>"<?= $active($href) ? ' aria-current="page"' : '' ?>>
@@ -86,10 +89,10 @@ $flash = flash();
       <?php endforeach; ?>
     </nav>
     <div class="sidebar__foot">
-      <div class="who">
+      <a class="who" href="/account" title="<?= e(t('nav.account')) ?>">
         <strong><?= e(Auth::displayName()) ?></strong>
-        <span><?= e(t('role.' . $u['role'])) ?></span>
-      </div>
+        <span><?= e(t('role.' . $u['role'])) ?><?= (int)($u['totp_enabled'] ?? 0) ? ' · 2FA ✓' : '' ?></span>
+      </a>
     </div>
   </aside>
   <div class="main">
@@ -111,6 +114,7 @@ $flash = flash();
       </div>
     </header>
     <main id="main" tabindex="-1">
+      <?php if ((can('admin.settings') || can('admin.users')) && is_file(MERIDIAN_ROOT . '/install.php')): ?><div class="flash flash--warn" role="alert"><?= e(t('admin.installer_present')) ?></div><?php endif; ?>
       <?php if ($flash): ?><div class="flash flash--<?= e($flash['type']) ?>" role="status"><?= e($flash['msg']) ?></div><?php endif; ?>
       <?= $content ?>
     </main>

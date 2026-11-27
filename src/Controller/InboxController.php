@@ -29,6 +29,7 @@ final class InboxController
             'corrections' => Inbox::corrections($u),
             'trips' => Inbox::trips($u),
             'jobs' => Inbox::jobs($u),
+            'expenses' => Inbox::expenses($u),
         ]);
     }
 
@@ -74,10 +75,12 @@ final class InboxController
         }
         if (input('decision') === 'approve') {
             TimeClock::applyCorrection($c, $u);
+            \Meridian\Domain\Notify::employee((int)$c['employee_id'], 'correction_approved', ['date' => local_time($c['requested_start'], user_tz(), 'd.m.Y')], '/time');
             flash(t('inbox.correction_approved'));
         } else {
             Db::update('hr_time_corrections', ['status' => 'rejected', 'decided_by' => $u['id'], 'decided_at' => now()], ['id' => $id]);
             Audit::log('time.correction_rejected', 'time_correction', $id);
+            \Meridian\Domain\Notify::employee((int)$c['employee_id'], 'correction_rejected', ['date' => local_time($c['requested_start'], user_tz(), 'd.m.Y')], '/time');
             flash(t('inbox.correction_rejected'));
         }
         redirect('/inbox');

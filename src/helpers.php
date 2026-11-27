@@ -109,3 +109,14 @@ function user_tz(): string
     }
     return 'Europe/Berlin';
 }
+
+/** Absolute URL für Links in E-Mails (aus der Konfiguration, sonst aus der Anfrage). */
+function absolute_url(string $path = '/'): string
+{
+    $base = rtrim((string)($GLOBALS['config']['base_url'] ?? ''), '/');
+    if ($base === '' && isset($_SERVER['HTTP_HOST'])) {
+        $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+        $base = ($https ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'];
+    }
+    return $base . '/' . ltrim($path, '/');
+}

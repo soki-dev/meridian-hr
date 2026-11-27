@@ -133,6 +133,7 @@ final class TimeController
             'created_at' => now(),
         ]);
         Audit::log('time.correction_requested', 'time_correction', $id);
+        \Meridian\Domain\Notify::approvers((int)$emp['id'], 'time', 'correction_requested', ['who' => $emp['first_name'] . ' ' . $emp['last_name'], 'date' => fmt_date($date)]);
         flash(t('time.correction_sent'));
         $this->back('/time');
     }

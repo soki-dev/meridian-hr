@@ -19,6 +19,18 @@ final class I18n
         return self::$locale;
     }
 
+    /** Text in einer anderen Sprache erzeugen (z. B. Mails in der Sprache der Empfänger). */
+    public static function with(string $locale, callable $fn): mixed
+    {
+        $old = self::$locale;
+        self::setLocale($locale);
+        try {
+            return $fn();
+        } finally {
+            self::$locale = $old;
+        }
+    }
+
     public static function t(string $key, array $vars = []): string
     {
         foreach ([self::$locale, 'de'] as $loc) {

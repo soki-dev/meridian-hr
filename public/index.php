@@ -11,6 +11,21 @@ if (PHP_SAPI === 'cli-server' && is_file(__DIR__ . parse_url($_SERVER['REQUEST_U
     return false;
 }
 
+// Wartungsmodus während eines Updates
+if (is_file(dirname(__DIR__) . '/storage/maintenance.flag')) {
+    http_response_code(503);
+    header('Retry-After: 120');
+    echo '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Wartung</title>'
+        . '<div style="font-family:system-ui,sans-serif;max-width:480px;margin:15vh auto;padding:24px;text-align:center">'
+        . '<h1>Kurze Wartung</h1><p>Meridian HR wird gerade aktualisiert. Bitte in ein paar Minuten neu laden.</p></div>';
+    exit;
+}
+// Noch nicht installiert: zum Installer
+if (!is_file(dirname(__DIR__) . '/config/config.php') && is_file(dirname(__DIR__) . '/install.php')) {
+    header('Location: /install.php', true, 302);
+    exit;
+}
+
 require dirname(__DIR__) . '/src/bootstrap.php';
 
 $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
@@ -36,9 +51,22 @@ I18n::setLocale($_SESSION['locale'] ?? Auth::user()['locale'] ?? $config['defaul
 
 $r = new Router();
 $r->get('/login', [C\AuthController::class, 'form'], true);
+$r->get('/cron', [C\CronController::class, 'run'], true);
 $r->post('/login', [C\AuthController::class, 'login'], true);
 $r->post('/logout', [C\AuthController::class, 'logout']);
 $r->post('/locale', [C\AuthController::class, 'locale'], true);
+$r->get('/login/2fa', [C\AuthController::class, 'twoFactorForm'], true);
+$r->post('/login/2fa', [C\AuthController::class, 'twoFactor'], true);
+$r->get('/password/forgot', [C\AccountController::class, 'forgotForm'], true);
+$r->post('/password/forgot', [C\AccountController::class, 'forgot'], true);
+$r->get('/password/reset', [C\AccountController::class, 'resetForm'], true);
+$r->post('/password/reset', [C\AccountController::class, 'reset'], true);
+$r->get('/account', [C\AccountController::class, 'index']);
+$r->post('/account/preferences', [C\AccountController::class, 'preferences']);
+$r->post('/account/password', [C\AccountController::class, 'password']);
+$r->post('/account/2fa', [C\AccountController::class, 'enable2fa']);
+$r->post('/account/2fa/disable', [C\AccountController::class, 'disable2fa']);
+$r->post('/account/2fa/recovery', [C\AccountController::class, 'newRecovery']);
 
 $r->get('/', [C\DashboardController::class, 'index']);
 
@@ -149,11 +177,71 @@ $r->get('/assets', [C\AssetController::class, 'index']);
 $r->post('/assets', [C\AssetController::class, 'store']);
 $r->post('/assets/{id}/move', [C\AssetController::class, 'move']);
 
+// Spesen
+$r->get('/expenses', [C\ExpenseController::class, 'index']);
+$r->post('/expenses', [C\ExpenseController::class, 'create']);
+$r->get('/expenses/export', [C\ExpenseController::class, 'export']);
+$r->get('/expenses/rates', [C\ExpenseController::class, 'rates']);
+$r->post('/expenses/rates', [C\ExpenseController::class, 'rates']);
+$r->post('/expenses/items/{id}/delete', [C\ExpenseController::class, 'deleteItem']);
+$r->get('/expenses/{id}', [C\ExpenseController::class, 'show']);
+$r->post('/expenses/{id}/items', [C\ExpenseController::class, 'addItem']);
+$r->post('/expenses/{id}/days', [C\ExpenseController::class, 'saveDays']);
+$r->post('/expenses/{id}/submit', [C\ExpenseController::class, 'submit']);
+$r->post('/expenses/{id}/paid', [C\ExpenseController::class, 'paid']);
+$r->post('/inbox/expense/{id}', [C\ExpenseController::class, 'decide']);
+
+// Performance & Feedback
+$r->get('/performance', [C\PerformanceController::class, 'index']);
+$r->get('/goals', [C\PerformanceController::class, 'goals']);
+$r->post('/goals', [C\PerformanceController::class, 'saveGoal']);
+$r->post('/goals/{id}', [C\PerformanceController::class, 'saveGoal']);
+$r->post('/reviews', [C\PerformanceController::class, 'createReview']);
+$r->get('/reviews/templates', [C\PerformanceController::class, 'templates']);
+$r->post('/reviews/templates', [C\PerformanceController::class, 'templates']);
+$r->get('/reviews/{id}', [C\PerformanceController::class, 'review']);
+$r->post('/reviews/{id}/answers', [C\PerformanceController::class, 'answers']);
+$r->post('/reviews/{id}/complete', [C\PerformanceController::class, 'completeReview']);
+$r->post('/reviews/{id}/ack', [C\PerformanceController::class, 'acknowledge']);
+$r->get('/one-on-ones', [C\PerformanceController::class, 'oneOnOnes']);
+$r->post('/one-on-ones', [C\PerformanceController::class, 'saveOneOnOne']);
+$r->get('/kudos', [C\PerformanceController::class, 'kudos']);
+$r->post('/kudos', [C\PerformanceController::class, 'sendKudos']);
+$r->post('/kudos/{id}/react', [C\PerformanceController::class, 'react']);
+
 $r->get('/admin', [C\AdminController::class, 'index']);
 $r->post('/admin/settings', [C\AdminController::class, 'settings']);
 $r->post('/admin/locations', [C\AdminController::class, 'location']);
 $r->post('/admin/departments', [C\AdminController::class, 'department']);
 $r->post('/admin/users', [C\AdminController::class, 'saveUser']);
 $r->get('/admin/audit', [C\AdminController::class, 'audit']);
+$r->post('/admin/test-mail', [C\AdminController::class, 'testMail']);
+$r->post('/admin/backup', [C\AdminController::class, 'backup']);
+$r->get('/admin/backup', [C\AdminController::class, 'downloadBackup']);
+
+// Sitzung nach Inaktivität beenden; 2FA-Pflicht durchsetzen
+if ($me = Auth::user()) {
+    $idle = max(5, (int)\Meridian\Core\Settings::get((int)$me['company_id'], 'security.session_minutes')) * 60;
+    if (isset($_SESSION['last_seen']) && time() - $_SESSION['last_seen'] > $idle) {
+        Auth::logout();
+        flash(t('login.timeout'), 'warn');
+        redirect('/login');
+    }
+    $_SESSION['last_seen'] = time();
+    $reqPath = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
+    if (!(int)$me['totp_enabled'] && \Meridian\Domain\Accounts::twoFactorRequired((int)$me['company_id'], $me['role'])
+        && !str_starts_with($reqPath, '/account') && !in_array($reqPath, ['/logout', '/locale'], true)) {
+        flash(t('2fa.required_notice'), 'warn');
+        redirect('/account#twofa');
+    }
+}
+
+// Abgeschaltete Module: Seiten nicht erreichbar
+$path = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
+$moduleCompany = (int)(Auth::user()['company_id'] ?? 0) ?: (int)($config['public_company_id'] ?? 0) ?: (int)\Meridian\Core\Db::value('SELECT MIN(id) FROM hr_companies');
+if ($moduleCompany && \Meridian\Domain\Modules::blocks($moduleCompany, $path)) {
+    \Meridian\Core\View::error(404);
+    exit;
+}
 
 $r->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');

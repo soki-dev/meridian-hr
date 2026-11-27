@@ -48,6 +48,7 @@ final class Trips
             'status' => 'pending', 'created_at' => now(),
         ]);
         Audit::log('trip.requested', 'trip', $id, ['city' => $city], $user);
+        Notify::approvers((int)$employee['id'], 'trips', 'trip_requested', ['who' => $employee['first_name'] . ' ' . $employee['last_name'], 'city' => $city, 'date' => fmt_date($d['start_date'])]);
         return $id;
     }
 
@@ -60,6 +61,7 @@ final class Trips
         $status = $approve ? 'approved' : 'rejected';
         Db::update('hr_trips', ['status' => $status, 'decided_by' => (int)$user['id'], 'decided_at' => now(), 'decision_note' => mb_substr($note, 0, 255) ?: null], ['id' => $id]);
         Audit::log('trip.' . $status, 'trip', $id, [], $user);
+        Notify::employee((int)$t['employee_id'], 'trip_' . $status, ['city' => $t['destination_city'], 'date' => fmt_date($t['start_date']), 'note' => $note], '/trips');
         return $status;
     }
 

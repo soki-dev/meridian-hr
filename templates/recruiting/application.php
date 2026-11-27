@@ -26,6 +26,7 @@ $closed = in_array($a['stage'], Recruiting::CLOSED, true);
         <?php endforeach; ?>
         <?php if (can('recruiting.manage')): ?>
           <input name="reason" placeholder="<?= e(t('application.reason_ph')) ?>" maxlength="255" aria-label="<?= e(t('application.reason_ph')) ?>">
+          <label class="check"><input type="checkbox" name="notify" value="1" checked> <?= e(t('application.notify_reject')) ?></label>
           <button class="btn btn--sm btn--danger" name="stage" value="rejected"><?= e(t('application.reject')) ?></button>
         <?php endif; ?>
       </form>
@@ -119,6 +120,7 @@ $closed = in_array($a['stage'], Recruiting::CLOSED, true);
       <label><?= e(t('interview.duration')) ?><input type="number" name="duration" value="60" min="15" max="480" step="15"></label>
       <label class="grow"><?= e(t('interview.place')) ?><input name="place" maxlength="255" placeholder="<?= e(t('interview.place_ph')) ?>"></label>
       <label class="grow"><?= e(t('interview.interviewers')) ?><input name="interviewers" maxlength="255"></label>
+      <label class="check"><input type="checkbox" name="invite" value="1" checked> <?= e(t('interview.send_invite')) ?></label>
       <button class="btn btn--primary"><?= e(t('interview.plan')) ?></button>
     </form>
     <?php endif; ?>

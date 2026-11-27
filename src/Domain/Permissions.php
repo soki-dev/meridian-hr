@@ -48,6 +48,10 @@ final class Permissions
         'trips.approve_team'      => ['lead'],
         'trips.approve_all'       => ['hr', 'hr_lead'],
         'trips.duty_of_care'      => ['hr', 'hr_lead'],
+        // Spesen
+        'expenses.approve_team'   => ['lead'],
+        'expenses.approve_all'    => ['hr', 'hr_lead'],
+        'expenses.pay'            => ['hr', 'hr_lead'],
         // Equipment & Qualifikationen
         'assets.manage'           => ['admin', 'hr', 'hr_lead'],
         'qualifications.manage'   => ['hr', 'hr_lead'],

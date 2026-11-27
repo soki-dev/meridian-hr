@@ -78,6 +78,11 @@ final class PolicyController
             $id = Db::insert('hr_policies', $data + ['company_id' => $u['company_id'], 'version' => 1]);
         }
         Audit::log('policy.published', 'policy', $id);
+        if ($data['requires_ack']) {
+            foreach (Db::all("SELECT u.id FROM hr_users u JOIN hr_employees e ON e.id = u.employee_id WHERE u.company_id = ? AND u.active = 1 AND e.status <> 'left'", [$u['company_id']]) as $r) {
+                \Meridian\Domain\Notify::user((int)$r['id'], 'policy_published', ['title' => $data['title']], '/policies/' . $id);
+            }
+        }
         flash(t('policy.published'));
         redirect('/policies/' . $id);
     }

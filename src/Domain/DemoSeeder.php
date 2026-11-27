@@ -70,7 +70,7 @@ final class DemoSeeder
             ['parental', 'Elternzeit', 'Parental leave', 0, 0, 1, '#14a3b8'],
         ] as [$code, $de, $en, $vac, $sens, $appr, $color]) {
             Db::insert('hr_absence_types', ['company_id' => $cid, 'code' => $code, 'name_de' => $de, 'name_en' => $en,
-                'counts_vacation' => $vac, 'sensitive' => $sens, 'needs_approval' => $appr, 'color' => $color]);
+                'counts_vacation' => $vac, 'is_sensitive' => $sens, 'needs_approval' => $appr, 'color' => $color]);
         }
         $type = fn(string $code) => (int)Db::value('SELECT id FROM hr_absence_types WHERE company_id = ? AND code = ?', [$cid, $code]);
 
@@ -259,6 +259,7 @@ final class DemoSeeder
         }
 
         self::phase2($cid, $ids, $users, $locs, $depts);
+        self::phase3($cid, $ids, $users);
 
         return ['company_id' => $cid, 'users' => $users, 'employees' => $ids];
     }
@@ -493,6 +494,73 @@ final class DemoSeeder
             $e = $day(-10 - $k * 5 + 1 + $k % 3);
             Db::insert('hr_absences', ['employee_id' => $eid, 'type_id' => $sick, 'start_date' => $s, 'end_date' => $e, 'half_day' => 0,
                 'days' => VacationCalculator::workingDays($s, $e), 'status' => 'reported', 'created_at' => $now]);
+        }
+    }
+
+    /** Demo-Daten für Performance & Feedback und Spesen. */
+    private static function phase3(int $cid, array $ids, array $users): void
+    {
+        $now = now();
+        Defaults::install($cid, false);
+        Defaults::reviewTemplates($cid);
+        $tpl = Db::one('SELECT * FROM hr_review_templates WHERE company_id = ? ORDER BY id LIMIT 1', [$cid]);
+        $q = Performance::questions($tpl['questions']);
+        $keys = array_values(array_filter(array_map(fn($x) => $x['key'] ?? null, $q)));
+        // Lisa: Jahresgespräch in Vorbereitung, sie hat schon freigegeben
+        $selfAns = [];
+        foreach ($keys as $i => $k) {
+            $selfAns[$k] = ['Der Rahmenvertrag mit Alpenmilch und die Übernahme von drei Key Accounts.', 'Die Umstellung auf das neue CRM hat viel Zeit gekostet.',
+                'Sehr gut, wir helfen uns gegenseitig.', 'Zwei von drei Zielen erreicht.', 'Markteintritt Österreich begleiten.', 'Verhandlungsführung auf Englisch.',
+                'Regelmäßige 1:1s alle zwei Wochen.', 'Gut, im Herbst war es etwas viel.'][$i] ?? '';
+        }
+        $r1 = Db::insert('hr_reviews', ['company_id' => $cid, 'employee_id' => $ids['ma'], 'manager_id' => $ids['lead'], 'template_id' => $tpl['id'], 'title' => 'Jahresgespräch 2026',
+            'scheduled_at' => gmdate('Y-m-d 09:00:00', strtotime('+6 days')), 'status' => 'preparation', 'questions' => $tpl['questions'],
+            'self_answers' => json_encode($selfAns, JSON_UNESCAPED_UNICODE), 'self_shared_at' => $now, 'created_by' => $users['lead@demo.test'], 'created_at' => $now]);
+        // Abgeschlossenes Gespräch im Vorjahr
+        Db::insert('hr_reviews', ['company_id' => $cid, 'employee_id' => $ids['ma'], 'manager_id' => $ids['lead'], 'template_id' => $tpl['id'], 'title' => 'Jahresgespräch 2025',
+            'scheduled_at' => '2025-12-04 09:00:00', 'status' => 'acknowledged', 'questions' => $tpl['questions'], 'self_answers' => json_encode($selfAns, JSON_UNESCAPED_UNICODE),
+            'manager_answers' => json_encode(array_map(fn($v) => 'Sehe ich ähnlich. ' . $v, $selfAns), JSON_UNESCAPED_UNICODE), 'self_shared_at' => '2025-12-01 10:00:00',
+            'manager_shared_at' => '2025-12-02 10:00:00', 'agreements' => "Weiterbildung Verhandlungsführung (Budget 1.200 €)\nÜbernahme Key Account Alpenmilch ab Q1",
+            'completed_at' => '2025-12-04 11:00:00', 'acknowledged_at' => '2025-12-05 08:00:00', 'created_by' => $users['lead@demo.test'], 'created_at' => '2025-11-20 10:00:00']);
+        // Ziele
+        $g1 = Db::insert('hr_goals', ['company_id' => $cid, 'employee_id' => $ids['ma'], 'title' => 'Markteintritt Österreich unterstützen', 'description' => 'Gemeinsam mit dem Büro Wien die ersten Kunden gewinnen.',
+            'period' => gmdate('Y') . '-H2', 'progress' => 0, 'status' => 'active', 'created_by' => $users['lead@demo.test'], 'created_at' => $now, 'updated_at' => $now]);
+        foreach ([['Neue Kunden in Österreich', 5, 3, 'Kunden'], ['Angebotsvolumen', 400, 260, 'T€']] as [$t, $target, $cur, $unit]) {
+            Db::insert('hr_key_results', ['goal_id' => $g1, 'title' => $t, 'target' => $target, 'current_value' => $cur, 'unit' => $unit]);
+        }
+        Performance::recalcGoal($g1);
+        Db::insert('hr_goals', ['company_id' => $cid, 'employee_id' => $ids['ma'], 'title' => 'CRM-Daten bereinigen', 'period' => gmdate('Y') . '-H2', 'progress' => 80,
+            'status' => 'active', 'created_by' => $users['ma@demo.test'], 'created_at' => $now, 'updated_at' => $now]);
+        Db::insert('hr_goals', ['company_id' => $cid, 'employee_id' => $ids['pt'], 'title' => 'Partnernetz Iberia aufbauen', 'period' => gmdate('Y') . '-H2', 'progress' => 45,
+            'status' => 'active', 'created_by' => $users['lead@demo.test'], 'created_at' => $now, 'updated_at' => $now]);
+        // 1:1
+        Db::insert('hr_one_on_ones', ['company_id' => $cid, 'employee_id' => $ids['ma'], 'manager_id' => $ids['lead'], 'meeting_date' => gmdate('Y-m-d', strtotime('-9 days')),
+            'shared_notes' => "Stand Österreich besprochen.\nCRM-Bereinigung läuft gut.", 'action_items' => "Tobias: Kontakt zu Emily herstellen\nLisa: Angebot Alpenmilch bis Freitag",
+            'private_notes' => null, 'created_by' => $users['lead@demo.test'], 'created_at' => $now, 'updated_at' => $now]);
+        // Kudos
+        foreach ([['lead', 'ma', 'customer', 'Danke für den super Einsatz beim Alpenmilch-Termin – der Kunde war begeistert!'],
+                  ['hr', 'admin', 'helpful', 'Robin hat in Rekordzeit alle Laptops für Lissabon eingerichtet. Danke!'],
+                  ['ma', 'pt', 'teamwork', 'Marco, danke für die schnelle Hilfe mit den portugiesischen Vertragsunterlagen.'],
+                  ['loglead', 'p1', 'quality', 'Die Inventur in Köln lief dank dir fehlerfrei.']] as $k => [$from, $to, $tag, $msg]) {
+            if (isset($ids[$from], $ids[$to])) {
+                $kid = Db::insert('hr_kudos', ['company_id' => $cid, 'from_employee_id' => $ids[$from], 'to_employee_id' => $ids[$to], 'value_tag' => $tag, 'message' => $msg,
+                    'created_at' => gmdate('Y-m-d H:i:s', time() - $k * 86400 * 2)]);
+                foreach (array_slice(array_values($ids), 5 + $k, 3 + $k) as $eid) {
+                    Db::insert('hr_kudos_reactions', ['kudos_id' => $kid, 'employee_id' => $eid]);
+                }
+            }
+        }
+        // Spesen: Marco (Madrid, läuft) als eingereicht, Emily (Toronto) als Entwurf
+        $tripPt = Db::one("SELECT * FROM hr_trips WHERE employee_id = ? AND status = 'approved' ORDER BY id LIMIT 1", [$ids['pt']]);
+        if ($tripPt) {
+            $emp = Db::one('SELECT * FROM hr_employees WHERE id = ?', [$ids['pt']]);
+            $rid = Expenses::create($emp, (int)$tripPt['id'], '', ['id' => $users['lead@demo.test'], 'company_id' => $cid]);
+            foreach ([['transport', 'Flug Lissabon–Madrid', 189.40], ['hotel', 'Hotel Gran Vía, 2 Nächte', 236.00], ['transport', 'Taxi Flughafen', 32.50]] as [$cat, $desc, $amt]) {
+                Db::insert('hr_expense_items', ['report_id' => $rid, 'expense_date' => $tripPt['start_date'], 'category' => $cat, 'description' => $desc, 'amount' => $amt, 'created_at' => $now]);
+            }
+            Db::run('UPDATE hr_expense_days SET breakfast = 1 WHERE report_id = ? AND kind = ?', [$rid, 'full']);
+            Expenses::recalc($rid);
+            Db::update('hr_expense_reports', ['status' => 'submitted', 'submitted_at' => $now], ['id' => $rid]);
         }
     }
 

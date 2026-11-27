@@ -167,7 +167,7 @@ CREATE TABLE hr_absence_types (
   name_de VARCHAR(120) NOT NULL,
   name_en VARCHAR(120) NOT NULL,
   counts_vacation TINYINT NOT NULL DEFAULT 0,
-  sensitive TINYINT NOT NULL DEFAULT 0,       -- Art nie für Teamleitung sichtbar (z. B. Krankheit)
+  is_sensitive TINYINT NOT NULL DEFAULT 0,       -- Art nie für Teamleitung sichtbar (z. B. Krankheit)
   needs_approval TINYINT NOT NULL DEFAULT 1,
   color VARCHAR(7) NOT NULL DEFAULT '#22a06b'
 ) {ENGINE};
@@ -235,7 +235,7 @@ CREATE TABLE hr_access_log (
   company_id INT NOT NULL,
   user_id INT NOT NULL,
   employee_id INT NOT NULL,
-  area VARCHAR(60) NOT NULL,
+  area VARCHAR(255) NOT NULL,
   created_at DATETIME NOT NULL
 ) {ENGINE};
 CREATE INDEX idx_access_emp ON hr_access_log (employee_id, created_at);

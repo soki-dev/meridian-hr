@@ -61,3 +61,29 @@ einfachste Variante gewählt. Alles hier lässt sich später ändern. Bitte prü
 2. Phase 3: Performance & Feedback, Lernen, Schichtplanung, Spesen, Lohn-Export (DATEV), KI-Assistent mit Freigabe
 3. PDF-Erzeugung und E-Signatur für Verträge und Bescheinigungen
 4. 2FA und SSO
+
+## Version 1.0: Entscheidungen (Installer, Phase 3)
+
+Abgestimmt über Rückfragen: Assistent in Schritten, alle Einstellungen im Installer, alles in einem Ordner, Installer sperrt
+und löscht sich selbst, PHP 8.2+, Cron per URL, Upload als ZIP + `install.php`.
+
+| Thema | Entscheidung |
+|---|---|
+| Installer | Eine eigenständige `install.php` entpackt das ZIP selbst (kein FTP-Entpacken nötig). Neuinstallation nur, solange keine `config/config.php` existiert; danach nur noch Updates mit Login als HR-Leitung oder IT-Admin (inkl. 2FA). |
+| Absicherung | Nach Abschluss löscht sich der Assistent (und auf Wunsch das ZIP). Klappt das wegen Dateirechten nicht, zeigt die Verwaltung eine Warnung. Ohne Strato-Datenbankzugang lässt sich der Installer nicht missbrauchen. |
+| Updates | Wartungsmodus → Datenbanksicherung → neue Dateien (Konfiguration, Uploads, Sicherungen bleiben) → veraltete Programmdateien laut Manifest entfernen → Migrationen → fertig. Kein Downgrade. |
+| Datenbank | Getestet mit MariaDB 10.11 (wie Strato) und SQLite. Reservierte Wörter vermieden (z. B. `is_sensitive`). |
+| E-Mail | Eigener SMTP-Client statt `mail()`, weil Strato für zuverlässigen Versand ein Postfach mit SMTP-Login braucht. Ohne Mail funktioniert alles weiter; Einladungslinks werden dann angezeigt. |
+| 2FA | TOTP (Authenticator-App) mit Wiederherstellungscodes. Pflicht im Installer voreingestellt für HR, HR-Leitung und IT. Kein QR-Code (keine Fremdbibliothek); stattdessen Schlüssel zum Abtippen und ein Link, der die App auf dem Handy direkt öffnet. |
+| Konten | Neue Zugänge bekommen eine Einladung per Mail und setzen ihr Passwort selbst – HR kennt nie ein Passwort. |
+| Gespräche | Beide Seiten bereiten sich unabhängig vor und geben bewusst frei. HR sieht nur abgeschlossene Protokolle. Keine Punktwerte, keine Rankings, keine Leistungs-Scores (Konzept, Abschnitt 10). |
+| Spesen | Pauschalen nach deutschem Muster mit Mahlzeitenkürzung. Die mitgelieferten Auslandssätze sind **Beispielwerte** – bitte mit den aktuellen BMF-Sätzen abgleichen (Verwaltung unter Spesen → Pauschalen). Keine Lohnsteuer-Berechnung. |
+| Cron | Geheime URL (für den Strato-Cronjob oder externe Dienste) und alternativ `cron.php` als Skript. Jede Erinnerung wird nur einmal verschickt. |
+
+## Offen / nächste Schritte
+
+1. QR-Code für die 2FA-Einrichtung (ohne externe Dienste)
+2. PDF-Erzeugung und E-Signatur
+3. Schichtplanung, Lernen/Weiterbildung, Lohn-Export im DATEV-Format
+4. SSO (Microsoft/Google), PWA für die Stempeluhr
+5. Betriebsvereinbarungs- und DSFA-Vorlagen

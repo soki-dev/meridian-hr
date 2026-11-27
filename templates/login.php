@@ -11,12 +11,14 @@ use Meridian\Domain\DemoSeeder;
     </div>
     <p class="muted"><?= e(t('login.tagline')) ?></p>
     <?php if ($error): ?><div class="flash flash--error" role="alert"><?= e($error) ?></div><?php endif; ?>
+    <?php if ($f = flash()): ?><div class="flash flash--<?= e($f['type']) ?>" role="status"><?= e($f['msg']) ?></div><?php endif; ?>
     <form method="post" action="/login" class="stack">
       <?= Csrf::field() ?>
       <label><?= e(t('login.email')) ?><input type="email" name="email" autocomplete="username" required value="<?= e($email ?? '') ?>" autofocus></label>
       <label><?= e(t('login.password')) ?><input type="password" name="password" autocomplete="current-password" required></label>
       <button class="btn btn--primary btn--block"><?= e(t('login.submit')) ?></button>
     </form>
+    <p class="center"><a class="link" href="/password/forgot"><?= e(t('login.forgot')) ?></a></p>
     <form method="post" action="/locale" class="login__lang">
       <?= Csrf::field() ?><input type="hidden" name="back" value="/login">
       <button class="link" name="locale" value="<?= I18n::locale() === 'de' ? 'en' : 'de' ?>"><?= I18n::locale() === 'de' ? 'English' : 'Deutsch' ?></button>

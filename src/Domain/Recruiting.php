@@ -129,6 +129,11 @@ final class Recruiting
         }
         Db::update('hr_jobs', $upd, ['id' => $id]);
         Audit::log('job.' . $action, 'job', $id, [], $user);
+        if ($action === 'submit') {
+            Notify::withCap((int)$job['company_id'], 'jobs.approve', 'job_pending', ['title' => $job['title']], '/inbox', (int)$user['id']);
+        } elseif (in_array($action, ['approve', 'reject'], true) && $job['requested_by']) {
+            Notify::user((int)$job['requested_by'], 'job_' . $action, ['title' => $job['title']], '/recruiting/jobs/' . $id);
+        }
         return $to;
     }
 
@@ -168,11 +173,21 @@ final class Recruiting
                 isset($upload['_path']) ? Files::storePath($upload['_path'], $upload['name'], $meta) : Files::storeUpload($upload, $meta);
             }
             Audit::log('application.received', 'application', $appId, ['job' => $jobId], ['id' => null, 'company_id' => $companyId]);
+            $title = $jobId ? (string)Db::value('SELECT title FROM hr_jobs WHERE id = ?', [$jobId]) : null;
+            $who = trim($c['first_name']) . ' ' . trim($c['last_name']);
+            // Eingangsbestätigung mit Link zur Statusseite
+            Notify::external($companyId, mb_strtolower(trim($c['email'])), $who, \Meridian\Core\I18n::locale(), 'application_received',
+                ['name' => trim($c['first_name']), 'job' => $title ?? t('career.initiative')], '/bewerbung/status?token=' . $token);
+            Notify::withCap($companyId, 'recruiting.manage', 'application_new', ['who' => $who, 'job' => $title ?? t('career.initiative')], '/recruiting/applications/' . $appId);
+            $mgr = $jobId ? Db::value('SELECT hiring_manager_id FROM hr_jobs WHERE id = ?', [$jobId]) : null;
+            if ($mgr) {
+                Notify::employee((int)$mgr, 'application_new', ['who' => $who, 'job' => $title], '/recruiting/applications/' . $appId);
+            }
             return [$appId, $token];
         });
     }
 
-    public static function moveStage(int $appId, string $stage, array $user, string $reason = ''): void
+    public static function moveStage(int $appId, string $stage, array $user, string $reason = '', bool $notifyCandidate = false): void
     {
         if (!in_array($stage, self::STAGES, true) || $stage === 'hired') {
             throw new \DomainException('error.forbidden'); // „Eingestellt“ nur über hire()
@@ -198,6 +213,12 @@ final class Recruiting
         }
         Db::update('hr_applications', $upd, ['id' => $appId]);
         Audit::log('application.stage', 'application', $appId, ['from' => $a['stage'], 'to' => $stage], $user);
+        if ($stage === 'rejected' && $notifyCandidate) {
+            $c = Db::one('SELECT c.first_name, c.last_name, c.email, j.title FROM hr_candidates c JOIN hr_applications a ON a.candidate_id = c.id
+                            LEFT JOIN hr_jobs j ON j.id = a.job_id WHERE a.id = ?', [$appId]);
+            Notify::external((int)$user['company_id'], $c['email'], $c['first_name'] . ' ' . $c['last_name'], \Meridian\Core\I18n::locale(), 'application_rejected',
+                ['name' => $c['first_name'], 'job' => $c['title'] ?? t('career.initiative')], '/bewerbung/status?token=' . $a['status_token']);
+        }
     }
 
     /** @param array<int,int> $scores Kriterium-ID => 1..5 */

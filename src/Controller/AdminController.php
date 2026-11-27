@@ -26,16 +26,29 @@ final class AdminController
         View::render('admin/index', [
             'title' => t('nav.admin'),
             'settings' => $settings,
+            'modules' => array_map(fn($m) => \Meridian\Domain\Modules::on($cid, $m) || Settings::get($cid, 'module.' . $m) !== '0', array_combine(array_keys(\Meridian\Domain\Modules::ALL), array_keys(\Meridian\Domain\Modules::ALL))),
             'locations' => Db::all('SELECT l.*, (SELECT COUNT(*) FROM hr_employees e WHERE e.location_id = l.id AND e.status <> \'left\') AS headcount
                                      FROM hr_locations l WHERE l.company_id = ? ORDER BY l.name', [$cid]),
             'departments' => Db::all('SELECT d.*, (SELECT COUNT(*) FROM hr_employees e WHERE e.department_id = d.id AND e.status <> \'left\') AS headcount
                                        FROM hr_departments d WHERE d.company_id = ? ORDER BY d.name', [$cid]),
-            'users' => can('admin.users') ? Db::all('SELECT u.id, u.email, u.role, u.active, u.last_login_at, e.first_name, e.last_name
+            'users' => can('admin.users') ? Db::all('SELECT u.id, u.email, u.role, u.active, u.last_login_at, u.totp_enabled, e.first_name, e.last_name
                                                     FROM hr_users u LEFT JOIN hr_employees e ON e.id = u.employee_id WHERE u.company_id = ? ORDER BY u.email', [$cid]) : [],
             'employeesWithoutUser' => can('admin.users') ? Db::all('SELECT e.id, e.first_name, e.last_name, e.email FROM hr_employees e
                                                     WHERE e.company_id = ? AND e.status <> \'left\' AND e.id NOT IN (SELECT employee_id FROM hr_users WHERE employee_id IS NOT NULL)
                                                     ORDER BY e.last_name', [$cid]) : [],
             'timezones' => \DateTimeZone::listIdentifiers(),
+            'backups' => can('admin.settings') ? \Meridian\Core\Backup::list() : [],
+            'system' => [
+                'version' => trim((string)@file_get_contents(MERIDIAN_ROOT . '/VERSION')) ?: 'dev',
+                'cron_url' => !empty($GLOBALS['config']['cron_token']) ? absolute_url('/cron?token=' . $GLOBALS['config']['cron_token']) : null,
+                'cron_last' => @file_get_contents(MERIDIAN_ROOT . '/storage/cron.last') ?: null,
+                'mail' => \Meridian\Core\Mailer::enabled(),
+                'mail_from' => $GLOBALS['config']['mail']['from_email'] ?? '',
+                'queue_open' => (int)Db::value('SELECT COUNT(*) FROM hr_mail_queue WHERE sent_at IS NULL'),
+                'queue_failed' => (int)Db::value('SELECT COUNT(*) FROM hr_mail_queue WHERE sent_at IS NULL AND attempts >= 5'),
+                'last_error' => Db::value('SELECT last_error FROM hr_mail_queue WHERE last_error IS NOT NULL ORDER BY id DESC LIMIT 1'),
+                'php' => PHP_VERSION, 'db' => Db::driver(),
+            ],
         ]);
     }
 
@@ -46,6 +59,18 @@ final class AdminController
         $changed = [];
         foreach (Settings::DEFAULTS as $k => $default) {
             $field = str_replace('.', '_', $k);
+            if ($k === 'security.2fa_roles') {
+                if (input('security_form') !== '1') {
+                    continue;
+                }
+                $roles = array_values(array_intersect(Permissions::ROLES, (array)($_POST['security_2fa_roles'] ?? [])));
+                $v = implode(',', $roles);
+                if (Settings::get($cid, $k) !== $v) {
+                    $changed[$k] = ['from' => Settings::get($cid, $k), 'to' => $v];
+                    Settings::set($cid, $k, $v);
+                }
+                continue;
+            }
             $checkbox = in_array($k, ['globe.employees_see_names', 'absence.two_step', 'recruiting.career_page'], true);
             if (!array_key_exists($field, $_POST) && !$checkbox) {
                 continue;
@@ -55,11 +80,23 @@ final class AdminController
                 'globe.max_precision' => in_array($v, ['location', 'city'], true) ? $v : 'location',
                 'globe.employees_see_names', 'absence.two_step', 'recruiting.career_page' => $v === '1' ? '1' : '0',
                 'reports.min_group' => (string)max(2, min(50, (int)$v)),
+                'security.password_min' => (string)max(8, min(64, (int)$v)),
+                'security.session_minutes' => (string)max(5, min(1440, (int)$v)),
                 default => (string)max(1, min(36500, (int)$v)),
             };
             if (Settings::get($cid, $k) !== $v) {
                 $changed[$k] = ['from' => Settings::get($cid, $k), 'to' => $v];
                 Settings::set($cid, $k, $v);
+            }
+        }
+        if (input('modules_form') === '1') {
+            foreach (array_keys(\Meridian\Domain\Modules::ALL) as $m) {
+                $v = input('module_' . $m) === '1' ? '1' : '0';
+                $old = Settings::get($cid, 'module.' . $m) === '0' ? '0' : '1';
+                if ($old !== $v) {
+                    $changed['module.' . $m] = ['from' => $old, 'to' => $v];
+                    Settings::set($cid, 'module.' . $m, $v);
+                }
             }
         }
         if ($changed) {
@@ -146,6 +183,19 @@ final class AdminController
                 flash(t('error.forbidden'), 'error');
                 redirect('/admin#users');
             }
+            if (input('action') === 'reset2fa') {
+                Db::update('hr_users', ['totp_secret' => null, 'totp_enabled' => 0, 'recovery_codes' => null], ['id' => $id, 'company_id' => $cid]);
+                Audit::log('2fa.reset_by_admin', 'user', $id);
+                flash(t('admin.2fa_reset'));
+                redirect('/admin#users');
+            }
+            if (input('action') === 'reinvite') {
+                $token = \Meridian\Domain\Accounts::invite($id);
+                $email = (string)Db::value('SELECT email FROM hr_users WHERE id = ?', [$id]);
+                flash(\Meridian\Domain\Accounts::mailAvailable() ? t('admin.user_invited', ['email' => $email])
+                    : t('admin.user_invite_link', ['email' => $email, 'link' => absolute_url('/password/reset?token=' . $token . '&invite=1')]));
+                redirect('/admin#users');
+            }
             $active = input('active', '1') === '1' ? 1 : 0;
             Db::update('hr_users', ['role' => $role, 'active' => $active], ['id' => $id, 'company_id' => $cid]);
             Audit::log('user.updated', 'user', $id, ['role' => $role, 'active' => $active]);
@@ -158,13 +208,61 @@ final class AdminController
                 flash(t('admin.user_invalid'), 'error');
                 redirect('/admin#users');
             }
-            $password = rtrim(strtr(base64_encode(random_bytes(12)), '+/', 'Kx'), '=');
+            // Kein bekanntes Passwort: Die Person setzt es selbst über den Einladungslink
             $id = Db::insert('hr_users', ['company_id' => $cid, 'employee_id' => $empId, 'email' => $email,
-                'password_hash' => password_hash($password, PASSWORD_DEFAULT), 'role' => $role, 'locale' => 'de', 'active' => 1, 'created_at' => now()]);
+                'password_hash' => password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT), 'role' => $role, 'locale' => \Meridian\Core\I18n::locale(), 'active' => 1, 'created_at' => now()]);
             Audit::log('user.created', 'user', $id, ['role' => $role, 'employee_id' => $empId]);
-            flash(t('admin.user_created', ['email' => $email, 'password' => $password]));
+            $token = \Meridian\Domain\Accounts::invite($id);
+            if (\Meridian\Domain\Accounts::mailAvailable()) {
+                flash(t('admin.user_invited', ['email' => $email]));
+            } else {
+                // Ohne Mailversand: Link einmalig anzeigen, damit er sicher weitergegeben werden kann
+                flash(t('admin.user_invite_link', ['email' => $email, 'link' => absolute_url('/password/reset?token=' . $token . '&invite=1')]));
+            }
         }
         redirect('/admin#users');
+    }
+
+    /** Testmail an die eigene Adresse (prüft die SMTP-Einstellungen aus der Konfiguration). */
+    public function testMail(): void
+    {
+        require_cap('admin.settings');
+        $u = $this->user();
+        try {
+            \Meridian\Core\Mailer::test($GLOBALS['config']['mail'] ?? [], $u['email']);
+            flash(t('admin.mail_ok', ['email' => $u['email']]));
+        } catch (\Throwable $e) {
+            flash(t('admin.mail_failed') . ' ' . $e->getMessage(), 'error');
+        }
+        redirect('/admin#system');
+    }
+
+    public function backup(): void
+    {
+        require_cap('admin.settings');
+        try {
+            $name = \Meridian\Core\Backup::create('manual');
+            \Meridian\Core\Backup::prune(10);
+            Audit::log('backup.created', 'company', (int)$this->user()['company_id'], ['file' => $name]);
+            flash(t('admin.backup_done', ['name' => $name]));
+        } catch (\Throwable $e) {
+            flash(t('admin.backup_failed') . ' ' . $e->getMessage(), 'error');
+        }
+        redirect('/admin#backups');
+    }
+
+    public function downloadBackup(): void
+    {
+        require_cap('admin.settings');
+        $path = \Meridian\Core\Backup::path(input('file'));
+        if (!$path) {
+            $this->notFound();
+        }
+        Audit::log('backup.downloaded', 'company', (int)$this->user()['company_id'], ['file' => basename($path)]);
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: attachment; filename="' . basename($path) . '"');
+        readfile($path);
     }
 
     public function audit(): void

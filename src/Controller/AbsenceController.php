@@ -24,7 +24,7 @@ final class AbsenceController
             'title' => t('nav.absences'),
             'types' => Absences::types((int)$emp['company_id']),
             'balance' => VacationCalculator::balance((int)$emp['id'], $year),
-            'mine' => Db::all('SELECT a.*, t.name_de, t.name_en, t.color, t.sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id
+            'mine' => Db::all('SELECT a.*, t.name_de, t.name_en, t.color, t.is_sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id
                                 WHERE a.employee_id = ? ORDER BY a.start_date DESC LIMIT 30', [$emp['id']]),
             'colleagues' => Db::all("SELECT id, first_name, last_name FROM hr_employees WHERE company_id = ? AND department_id = ? AND id <> ? AND status <> 'left' ORDER BY last_name",
                 [$emp['company_id'], $emp['department_id'] ?? 0, $emp['id']]),
@@ -95,7 +95,7 @@ final class AbsenceController
                             WHERE $where ORDER BY d.name, e.last_name LIMIT 200", $params);
         $pids = array_map(fn($p) => (int)$p['id'], $people);
         $rows = $pids ? Db::all(
-            "SELECT a.*, t.name_de, t.name_en, t.color, t.sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id
+            "SELECT a.*, t.name_de, t.name_en, t.color, t.is_sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id
               WHERE a.employee_id IN (" . Db::in($pids) . ") AND a.status IN ('approved','reported','pending','pending_hr')
                 AND a.start_date <= ? AND a.end_date >= ?", array_merge($pids, [$end->format('Y-m-d'), $start->format('Y-m-d')])) : [];
         $cells = [];

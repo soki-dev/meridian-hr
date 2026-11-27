@@ -179,7 +179,7 @@ final class RecruitingController
     public function stage(int $id): void
     {
         try {
-            Recruiting::moveStage($id, input('stage'), $this->user(), input('reason'));
+            Recruiting::moveStage($id, input('stage'), $this->user(), input('reason'), input('notify') === '1');
             flash(t('application.moved', ['s' => t('stage.' . input('stage'))]));
         } catch (\DomainException $e) {
             $this->domainError($e);
@@ -238,6 +238,13 @@ final class RecruitingController
                 }
             }
             Audit::log('application.interview', 'application', $id);
+            if (input('invite') === '1') {
+                $c = Db::one('SELECT c.first_name, c.last_name, c.email, a.status_token, j.title FROM hr_applications a JOIN hr_candidates c ON c.id = a.candidate_id
+                                LEFT JOIN hr_jobs j ON j.id = a.job_id WHERE a.id = ?', [$id]);
+                \Meridian\Domain\Notify::external((int)$u['company_id'], $c['email'], $c['first_name'] . ' ' . $c['last_name'], \Meridian\Core\I18n::locale(), 'interview_invite',
+                    ['name' => $c['first_name'], 'job' => $c['title'] ?? t('career.initiative'), 'date' => local_time($start->format('Y-m-d H:i:s'), user_tz(), 'd.m.Y H:i'),
+                     'place' => input('place') ?: '–'], '/bewerbung/status?token=' . $c['status_token']);
+            }
             flash(t('interview.planned'));
         }
         redirect('/recruiting/applications/' . $id . '#interviews');

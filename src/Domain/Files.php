@@ -111,6 +111,10 @@ final class Files
             }
             return Permissions::can($user['role'], 'documents.manage');
         }
+        if ($file['owner_type'] === 'expense') {
+            $r = Db::one('SELECT * FROM hr_expense_reports WHERE id = ?', [$file['owner_id']]);
+            return $r && Expenses::canView($r, $user);
+        }
         if ($file['owner_type'] === 'application') {
             return Recruiting::canSeeApplication($user, (int)$file['owner_id']);
         }

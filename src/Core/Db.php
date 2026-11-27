@@ -157,7 +157,7 @@ final class Db
     public static function migrate(string $schemaFile): void
     {
         $sql = file_get_contents($schemaFile);
-        $sql = preg_replace('/^--.*$/m', '', $sql);
+        $sql = preg_replace('/--[^\n]*/', '', $sql); // auch Kommentare am Zeilenende (können „;“ enthalten)
         if (self::$driver === 'sqlite') {
             $sql = str_replace(['{PK}', '{ENGINE}'], ['INTEGER PRIMARY KEY AUTOINCREMENT', ''], $sql);
         } else {

@@ -17,7 +17,7 @@ final class Inbox
         [$scope, $params] = self::scope($ids, $user);
         $statuses = Permissions::can($user['role'], 'absences.approve_all') ? "('pending','pending_hr')" : "('pending')";
         return Db::all(
-            "SELECT a.*, t.name_de, t.name_en, t.sensitive, t.color, e.first_name, e.last_name
+            "SELECT a.*, t.name_de, t.name_en, t.is_sensitive, t.color, e.first_name, e.last_name
                FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id JOIN hr_employees e ON e.id = a.employee_id
               WHERE e.company_id = ? AND a.status IN $statuses $scope ORDER BY a.start_date",
             array_merge([(int)$user['company_id']], $params));
@@ -49,6 +49,17 @@ final class Inbox
                          WHERE e.company_id = ? AND t.status = 'pending' $scope ORDER BY t.start_date", array_merge([(int)$user['company_id']], $params));
     }
 
+    public static function expenses(array $user): array
+    {
+        $ids = self::approvableIds($user, 'expenses');
+        if ($ids === []) {
+            return [];
+        }
+        [$scope, $params] = self::scope($ids, $user);
+        return Db::all("SELECT r.*, e.first_name, e.last_name FROM hr_expense_reports r JOIN hr_employees e ON e.id = r.employee_id
+                         WHERE e.company_id = ? AND r.status = 'submitted' $scope ORDER BY r.submitted_at", array_merge([(int)$user['company_id']], $params));
+    }
+
     public static function jobs(array $user): array
     {
         if (!Permissions::can($user['role'], 'jobs.approve')) {
@@ -62,7 +73,7 @@ final class Inbox
 
     public static function count(array $user): int
     {
-        return count(self::absences($user)) + count(self::corrections($user)) + count(self::trips($user)) + count(self::jobs($user));
+        return count(self::absences($user)) + count(self::corrections($user)) + count(self::trips($user)) + count(self::jobs($user)) + count(self::expenses($user));
     }
 
     /** @return int[]|null null = alle außer sich selbst */

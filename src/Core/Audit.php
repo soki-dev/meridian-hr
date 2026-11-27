@@ -31,7 +31,7 @@ final class Audit
             'company_id' => (int)$user['company_id'],
             'user_id' => (int)$user['id'],
             'employee_id' => $employeeId,
-            'area' => $area,
+            'area' => mb_substr($area, 0, 255),
             'created_at' => now(),
         ]);
     }

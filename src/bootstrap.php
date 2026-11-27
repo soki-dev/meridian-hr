@@ -32,5 +32,7 @@ function meridian_boot(?array $config = null): array
     Db::connect($config['db']);
     Crypto::setKey($config['app_key']);
     I18n::setLocale($config['default_locale'] ?? 'de');
+    \Meridian\Core\Mailer::configure($config['mail'] ?? []);
+    $GLOBALS['config'] = $config;
     return $config;
 }

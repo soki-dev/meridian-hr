@@ -25,7 +25,7 @@ $loc = I18n::locale();
         <label class="grow"><?= e(t('absence.type')) ?>
           <select name="type_id" required id="absence-type">
             <?php foreach ($types as $ty): ?>
-              <option value="<?= (int)$ty['id'] ?>" data-sensitive="<?= (int)$ty['sensitive'] ?>"><?= e($loc === 'de' ? $ty['name_de'] : $ty['name_en']) ?><?= (int)$ty['needs_approval'] ? '' : ' (' . e(t('absence.notify_only')) . ')' ?></option>
+              <option value="<?= (int)$ty['id'] ?>" data-sensitive="<?= (int)$ty['is_sensitive'] ?>"><?= e($loc === 'de' ? $ty['name_de'] : $ty['name_en']) ?><?= (int)$ty['needs_approval'] ? '' : ' (' . e(t('absence.notify_only')) . ')' ?></option>
             <?php endforeach; ?>
           </select>
         </label>

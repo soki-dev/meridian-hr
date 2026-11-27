@@ -33,6 +33,9 @@ if (is_file($configFile)) {
         'app_name' => 'Meridian HR',
         'app_key' => Crypto::generateKey(),
         'default_locale' => 'de',
+        'base_url' => '',
+        'cron_token' => bin2hex(random_bytes(24)),
+        'mail' => ['enabled' => false],
         'db' => $db,
     ];
     $php = "<?php\n// Von bin/install.php erzeugt. Den app_key sicher aufbewahren: ohne ihn sind verschlüsselte Felder verloren.\nreturn "
@@ -69,12 +72,7 @@ if (isset($opts['demo'])) {
         echo "Hinweis: Für eine leere Firma --admin-email=… und --admin-password=… (mind. 10 Zeichen) angeben oder --demo verwenden.\n";
     } else {
         $cid = Db::insert('hr_companies', ['name' => 'Meine Firma', 'created_at' => now()]);
-        foreach ([['vacation', 'Urlaub', 'Vacation', 1, 0, 1, '#22a06b'], ['sick', 'Krankheit', 'Sick leave', 0, 1, 0, '#d64545'],
-                  ['flex', 'Gleittag', 'Flex day', 0, 0, 1, '#2f80ed'], ['special', 'Sonderurlaub', 'Special leave', 0, 0, 1, '#8e6bd6'],
-                  ['training', 'Fortbildung', 'Training', 0, 0, 1, '#c9a227']] as [$code, $de, $en, $vac, $sens, $appr, $color]) {
-            Db::insert('hr_absence_types', ['company_id' => $cid, 'code' => $code, 'name_de' => $de, 'name_en' => $en,
-                'counts_vacation' => $vac, 'sensitive' => $sens, 'needs_approval' => $appr, 'color' => $color]);
-        }
+        \Meridian\Domain\Defaults::install($cid);
         Db::insert('hr_users', ['company_id' => $cid, 'email' => mb_strtolower($email), 'password_hash' => password_hash($pass, PASSWORD_DEFAULT),
             'role' => 'hr_lead', 'locale' => 'de', 'active' => 1, 'created_at' => now()]);
         echo "Firma und Zugang ($email, Rolle HR-Leitung) angelegt.\n";

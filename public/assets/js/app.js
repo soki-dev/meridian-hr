@@ -60,6 +60,8 @@
     });
   });
 
+  $$('[data-select-all]').forEach(function (i) { i.addEventListener('focus', function () { i.select(); }); });
+
   // Geschützte Werte erst auf Klick zeigen
   $$('[data-reveal]').forEach(function (b) {
     b.addEventListener('click', function () {

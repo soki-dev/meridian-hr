@@ -4,6 +4,9 @@ HR-Plattform mit Live-Globus: Personaler und Teamleitungen sehen, **wo** eingest
 **woran** sie sitzen. Das geschieht nur während der Arbeitszeit, nur so genau wie erlaubt und für die Mitarbeitenden jederzeit
 nachvollziehbar. Drumherum gibt es das, was eine Personalabteilung im Alltag braucht.
 
+**Installation auf Strato:** zwei Dateien hochladen, `install.php` im Browser öffnen – siehe [`INSTALL.md`](INSTALL.md).
+Aktuelle Version: siehe [`VERSION`](VERSION), Änderungen in [`CHANGELOG.md`](CHANGELOG.md).
+
 Grundlage ist das Konzept in [`docs/konzept.md`](docs/konzept.md). Welche offenen Fragen für das MVP wie entschieden wurden,
 steht in [`docs/entscheidungen.md`](docs/entscheidungen.md).
 
@@ -40,6 +43,19 @@ steht in [`docs/entscheidungen.md`](docs/entscheidungen.md).
 
 Die Oberfläche gibt es auf Deutsch und Englisch, hell (Standard) und dunkel, und sie funktioniert auf dem Handy.
 
+### Version 1.0 (Phase 3)
+
+| Bereich | Umfang |
+|---|---|
+| **Installer & Updates** | `install.php` + ZIP: Systemprüfung, Datenbank, Firma mit Standorten/Abteilungen (oder Demo), Zugang, Module, Datenschutz/Sicherheit/Löschfristen, SMTP mit Testmail. Updates mit Admin-Login (inkl. 2FA), automatischer Sicherung, Migrationen und Aufräumen veralteter Dateien. Sperrt und löscht sich danach. |
+| **Module an/aus** | 16 Bereiche einzeln schaltbar (Installer und Verwaltung); abgeschaltete Bereiche verschwinden aus Menü und sind gesperrt |
+| **E-Mail** | Eigener SMTP-Client (z. B. `smtp.strato.de`), Warteschlange mit Wiederholung, Mails in der Sprache der Empfänger, abbestellbar (außer Sicherheitsmails). Benachrichtigungen u. a. für Anträge, Freigaben, Bewerbungen (Eingangsbestätigung mit Statuslink, Einladung, Absage), Spesen, Gespräche, Kudos |
+| **Erinnerungen (Cron)** | Fällige On-/Offboarding-Schritte, ablaufende Zertifikate, liegengebliebene Anträge, vergessenes Ausstempeln, unbestätigte Richtlinien, anstehende Gespräche – jede nur einmal |
+| **Sicherheit** | 2FA per Authenticator-App (RFC 6238, Wiederherstellungscodes, Wiederholungsschutz), Pflicht je Rolle, „Passwort vergessen“, Einladungslinks statt Einmalpasswörtern, automatische Abmeldung, Passwortregeln, Kontoseite |
+| **Performance & Feedback** | Mitarbeitergespräche mit Vorlagen – beide Seiten bereiten sich vor und geben bewusst frei; Vereinbarungen, Bestätigung mit Anmerkung. Ziele/OKRs mit Schlüsselergebnissen, 1:1-Notizen (private Notizen verschlüsselt je Person), Kudos-Feed. Keine Scores, keine Rankings. |
+| **Spesen** | Abrechnung je Dienstreise oder frei, Belege mit Fremdwährung, Verpflegungspauschalen je Land mit Mahlzeitenkürzung (Sätze pflegbar), Freigabe, Auszahlung, CSV-Export |
+| **Betrieb** | Geheime Cron-URL, Sicherungen (Download in der Verwaltung), System-Übersicht mit Mail-Status, Wartungsmodus während Updates |
+
 ### Rollen
 
 `employee` (Mitarbeitende), `lead` (Teamleitung), `hr`, `hr_lead`, `management`, `works_council` (Betriebsrat),
@@ -75,27 +91,36 @@ php bin/install.php --demo --force
 php tests/run.php
 ```
 
+Gegen MariaDB/MySQL (wie auf Strato) – **die angegebene Datenbank wird dabei geleert**:
+
+```bash
+MERIDIAN_TEST_MYSQL="127.0.0.1:3306:meridian_test:benutzer:passwort" php tests/run.php
+```
+
 Die Tests laufen ohne Abhängigkeiten gegen eine SQLite-Datenbank im Speicher. Sie decken die Fachlogik ab (Feiertage,
 Urlaubstage, ArbZG, Verschlüsselung) und vor allem die Datenschutzregeln: Wer sieht wen auf dem Globus, Krankheitsgründe,
 Feldrechte, Freigabewege und Löschfristen. Dazu kommen die Abläufe aus Phase 2: von der Bewerbung bis zur Einstellung,
 Vier-Augen-Freigabe, Löschung von Bewerbungen, Dateirechte, On-/Offboarding, Dienstreisen, Vorlagen und Mindestgruppengrößen.
+Seit 1.0: 2FA (RFC-Testvektoren, Wiederholungsschutz), Einmal-Links, Module, Benachrichtigungen (Empfänger, keine sensiblen
+Inhalte, Sprache, Abbestellung), Gesprächs-Sichtbarkeit, private 1:1-Notizen, Spesenpauschalen und -freigabe, Cron-Erinnerungen
+und Sicherungen.
 
 ## Betrieb auf Strato (oder anderem Shared Hosting)
 
-1. Dateien hochladen. Am besten zeigt die Domain direkt auf `public/`. Geht das nicht, leitet die `.htaccess` im
-   Hauptordner alles nach `public/` um und sperrt die internen Ordner. Die App muss im Wurzelverzeichnis einer
-   (Sub-)Domain liegen.
-2. MariaDB-Datenbank anlegen, dann per SSH:
+Ausführliche Anleitung mit allen Strato-Schritten: **[INSTALL.md](INSTALL.md)**. Kurzfassung:
+
+1. Paket bauen (oder fertig aus `dist/` nehmen):
    ```bash
-   php bin/install.php --host=rdbms.strato.de --db=DB123 --user=U123 --pass='…' --admin-email=personal@firma.de --admin-password='mind. 10 Zeichen'
+   php tools/build.php
    ```
-   Das schreibt `config/config.php` mit einem zufälligen Schlüssel (`app_key`). **Diesen Schlüssel sichern:** Ohne ihn
-   lassen sich die verschlüsselten Felder nicht mehr lesen.
-3. Cronjob (stündlich) für die Löschfristen einrichten (inkl. Bewerbungen und Dateien):
-   ```bash
-   php bin/cron.php
-   ```
-4. HTTPS erzwingen. Das Session-Cookie wird dann automatisch als `Secure` gesetzt.
+2. `dist/meridian-hr-<version>.zip` und `dist/install.php` in den Hauptordner der (Sub-)Domain hochladen.
+3. `https://deine-domain.de/install.php` öffnen und den Assistenten durchklicken.
+4. Die angezeigte Cron-URL im Strato-Cronjob (stündlich) eintragen.
+5. **`config/config.php` sichern** – sie enthält den Schlüssel für die verschlüsselten Felder.
+
+Updates: neue ZIP + neue `install.php` hochladen, `install.php` öffnen, als HR-Leitung/IT anmelden, „Update starten“.
+
+Alternativ per SSH: `php bin/install.php --host=… --db=… --user=… --pass=… --admin-email=… --admin-password=…`.
 
 ## Aufbau
 
@@ -110,8 +135,12 @@ templates/         PHP-Templates
 lang/              de.php, en.php
 database/migrations/ Schema-Migrationen für MariaDB und SQLite
 storage/uploads/   Hochgeladene Dateien (nicht öffentlich, per .htaccess gesperrt)
-bin/               install.php, migrate.php, cron.php
-tests/run.php      Testlauf
+bin/               install.php (CLI), migrate.php, cron.php
+installer/         Quelle des Web-Assistenten (install.php)
+tools/build.php    Baut dist/meridian-hr-<version>.zip + dist/install.php
+dist/              Fertiges Upload-Paket für Strato
+cron.php           Cronjob als Skript (alternativ zur Cron-URL)
+tests/run.php      Testlauf (SQLite oder MariaDB)
 ```
 
 Kein Framework, kein Build-Schritt, keine externen Skripte oder Schriften: Alles wird vom eigenen Server ausgeliefert.

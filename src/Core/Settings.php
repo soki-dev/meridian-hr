@@ -13,6 +13,10 @@ final class Settings
         'globe.employees_see_names' => '0',
         // Urlaubsfreigabe zweistufig (Teamleitung -> HR)?
         'absence.two_step' => '0',
+        // Sicherheit
+        'security.2fa_roles' => '',                 // z. B. "hr_lead,admin"
+        'security.session_minutes' => '120',        // Abmeldung nach Inaktivität
+        'security.password_min' => '10',
         // Recruiting
         'recruiting.career_page' => '1',
         // Auswertungen: Mindestgruppengröße (keine Rückschlüsse auf Einzelne)

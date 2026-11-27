@@ -73,6 +73,22 @@ $u = Auth::user();
   </section>
   <?php endif; ?>
 
+  <?php if ($expenses): ?>
+  <section class="panel span-3">
+    <h2><?= e(t('inbox.expenses')) ?> <span class="badge"><?= count($expenses) ?></span></h2>
+    <?php foreach ($expenses as $x): ?>
+      <article class="request">
+        <div class="grow"><strong><?= e($x['first_name'] . ' ' . $x['last_name']) ?></strong> · <a href="/expenses/<?= (int)$x['id'] ?>"><?= e($x['title']) ?></a>
+          · <strong><?= e(\Meridian\Domain\Expenses::money((float)$x['total'])) ?></strong></div>
+        <form method="post" action="/inbox/expense/<?= (int)$x['id'] ?>" class="row"><?= Csrf::field() ?>
+          <input name="note" placeholder="<?= e(t('inbox.note_ph')) ?>" maxlength="255" aria-label="<?= e(t('inbox.note_ph')) ?>">
+          <button class="btn" name="decision" value="reject"><?= e(t('inbox.reject')) ?></button>
+          <button class="btn btn--primary" name="decision" value="approve"><?= e(t('inbox.approve')) ?></button></form>
+      </article>
+    <?php endforeach; ?>
+  </section>
+  <?php endif; ?>
+
   <section class="panel span-3">
     <h2><?= e(t('inbox.trips')) ?> <span class="badge"><?= count($trips) ?></span></h2>
     <?php if (!$trips): ?><p class="muted"><?= e(t('inbox.empty')) ?></p><?php endif; ?>

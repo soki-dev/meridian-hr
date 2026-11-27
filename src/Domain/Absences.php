@@ -50,17 +50,27 @@ final class Absences
             'half_day' => $halfDay && $start === $end ? 1 : 0,
             'days' => $days,
             'status' => $status,
-            'note' => (int)$type['sensitive'] === 1 ? null : (mb_substr($note, 0, 500) ?: null), // keine Diagnosen speichern
+            'note' => (int)$type['is_sensitive'] === 1 ? null : (mb_substr($note, 0, 500) ?: null), // keine Diagnosen speichern
             'substitute_id' => $substituteId,
             'created_at' => now(),
         ]);
         Audit::log('absence.requested', 'absence', $id, ['type' => $type['code'], 'days' => $days], $user);
+        $who = $employee['first_name'] . ' ' . $employee['last_name'];
+        $period = fmt_date($start) . ($end !== $start ? ' – ' . fmt_date($end) : '');
+        if ($status === 'reported') {
+            // Teamleitung erfährt nur „abwesend“, nie den Grund
+            if ($employee['manager_id']) {
+                Notify::employee((int)$employee['manager_id'], 'absence_reported', ['who' => $who, 'period' => $period], '/absences/calendar');
+            }
+        } else {
+            Notify::approvers((int)$employee['id'], 'absences', 'absence_requested', ['who' => $who, 'period' => $period, 'days' => fmt_days($days)]);
+        }
         return $id;
     }
 
     public static function decide(int $absenceId, bool $approve, string $note, array $user): string
     {
-        $a = Db::one('SELECT a.*, t.code, t.sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id WHERE a.id = ?', [$absenceId]);
+        $a = Db::one('SELECT a.*, t.code, t.is_sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id WHERE a.id = ?', [$absenceId]);
         if (!$a || !in_array($a['status'], self::OPEN, true)) {
             throw new \DomainException('absence.not_open');
         }
@@ -81,6 +91,12 @@ final class Absences
         Db::update('hr_absences', ['status' => $status, 'decided_by' => $user['id'], 'decided_at' => now(),
             'decision_note' => mb_substr($note, 0, 500) ?: null], ['id' => $absenceId]);
         Audit::log('absence.' . $status, 'absence', $absenceId, [], $user);
+        $period = fmt_date($a['start_date']) . ($a['end_date'] !== $a['start_date'] ? ' – ' . fmt_date($a['end_date']) : '');
+        if ($status === 'pending_hr') {
+            Notify::approvers((int)$a['employee_id'], 'absences', 'absence_requested', ['who' => implode(' ', Db::one('SELECT first_name, last_name FROM hr_employees WHERE id = ?', [$a['employee_id']]) ?? []), 'period' => $period, 'days' => fmt_days((float)$a['days'])]);
+        } else {
+            Notify::employee((int)$a['employee_id'], 'absence_' . $status, ['period' => $period, 'note' => $note], '/absences');
+        }
         return $status;
     }
 
@@ -116,7 +132,7 @@ final class Absences
     public static function label(array $row, array $viewer, string $locale): string
     {
         $own = (int)$row['employee_id'] === (int)$viewer['employee_id'];
-        if ((int)($row['sensitive'] ?? 0) === 1 && !$own && !Permissions::can($viewer['role'], 'absences.see_type')) {
+        if ((int)($row['is_sensitive'] ?? 0) === 1 && !$own && !Permissions::can($viewer['role'], 'absences.see_type')) {
             return $locale === 'de' ? 'Abwesend' : 'Absent';
         }
         return $locale === 'de' ? $row['name_de'] : $row['name_en'];

@@ -1,8 +1,18 @@
-# Falls der Webspace nicht direkt auf public/ zeigen kann (z. B. Strato-Standard):
-# alles nach public/ umleiten und interne Ordner sperren.
+# Meridian HR – alles in einem Ordner (z. B. Strato-Webspace).
+# Programmdateien liegen außerhalb von public/ und sind gesperrt; nur public/ ist erreichbar.
 Options -Indexes
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(config|src|templates|lang|database|bin|tests|storage|docs)(/|$) - [F,L]
+  # Installations-/Update-Assistent liegt im Hauptordner
+  RewriteRule ^install\.php$ - [L]
+  # Pakete, Sicherungen, Protokolle und Konfiguration nie ausliefern
+  RewriteRule \.(zip|sql|gz|sqlite|lock|log|flag|md)$ - [F,L]
+  RewriteRule ^(config|src|templates|lang|database|bin|tests|tools|installer|storage|docs|dist)(/|$) - [F,L]
+  RewriteRule ^(VERSION|manifest\.json|cron\.php)$ - [F,L]
+  # Alles andere: öffentlicher Teil
   RewriteRule ^(?!public/)(.*)$ public/$1 [L]
+</IfModule>
+<IfModule !mod_rewrite.c>
+  # Ohne mod_rewrite funktioniert Meridian HR nicht sicher – bitte beim Hoster aktivieren.
+  Require all denied
 </IfModule>

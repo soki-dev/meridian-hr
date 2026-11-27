@@ -17,7 +17,7 @@ final class CareerController
     {
         $id = (int)($GLOBALS['config']['public_company_id'] ?? 0) ?: (int)Db::value('SELECT MIN(id) FROM hr_companies');
         $c = Db::one('SELECT * FROM hr_companies WHERE id = ?', [$id]);
-        if (!$c || Settings::get($id, 'recruiting.career_page') !== '1') {
+        if (!$c || Settings::get($id, 'recruiting.career_page') !== '1' || !\Meridian\Domain\Modules::on($id, 'career')) {
             View::error(404);
             exit;
         }

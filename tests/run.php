@@ -31,6 +31,9 @@ use Meridian\Domain\DocumentTemplates;
 use Meridian\Domain\Reports;
 
 require dirname(__DIR__) . '/src/bootstrap.php';
+ini_set('session.use_cookies', '0');
+ini_set('session.save_path', sys_get_temp_dir());
+session_start();
 
 $tests = [];
 $test = function (string $name, callable $fn) use (&$tests) { $tests[$name] = $fn; };
@@ -59,7 +62,20 @@ function throwsDomain(callable $fn, string $code): void
 
 Files::$dirOverride = sys_get_temp_dir() . '/meridian-test-' . getmypid();
 register_shutdown_function(fn() => array_map('unlink', glob(Files::$dirOverride . '/*') ?: []) && @rmdir(Files::$dirOverride));
-meridian_boot(['app_key' => Crypto::generateKey(), 'db' => ['driver' => 'sqlite', 'path' => ':memory:']]);
+// Standard: SQLite im Speicher. Gegen MariaDB testen:
+//   MERIDIAN_TEST_MYSQL="host:port:datenbank:benutzer:passwort" php tests/run.php   (die Datenbank wird geleert!)
+$mysql = getenv('MERIDIAN_TEST_MYSQL');
+if ($mysql) {
+    [$h, $port, $name, $user, $pass] = explode(':', $mysql, 5);
+    meridian_boot(['app_key' => Crypto::generateKey(), 'db' => ['driver' => 'mysql', 'host' => $h, 'port' => (int)$port, 'name' => $name, 'user' => $user, 'pass' => $pass]]);
+    Db::pdo()->exec('SET FOREIGN_KEY_CHECKS=0');
+    foreach (Db::pdo()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $tbl) {
+        Db::pdo()->exec("DROP TABLE `$tbl`");
+    }
+    echo "MariaDB/MySQL: " . Db::value('SELECT VERSION()') . "\n";
+} else {
+    meridian_boot(['app_key' => Crypto::generateKey(), 'db' => ['driver' => 'sqlite', 'path' => ':memory:']]);
+}
 Db::migrateAll(MERIDIAN_ROOT . '/database/migrations');
 $demo = DemoSeeder::run();
 $userBy = fn(string $email) => Db::one('SELECT u.id, u.company_id, u.employee_id, u.email, u.role, u.locale, e.first_name, e.last_name, e.location_id, e.department_id, e.manager_id
@@ -257,7 +273,7 @@ $test('Krankmeldung: ohne Freigabe, ohne Grund für Teamleitung', function () us
     $type = (int)Db::value("SELECT id FROM hr_absence_types WHERE code = 'sick'");
     $year = (int)gmdate('Y') + 1;
     $id = Absences::request($empOf($ma), $type, "$year-02-02", "$year-02-03", false, 'Grippe', null, $ma);
-    $row = Db::one('SELECT a.*, t.name_de, t.name_en, t.sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id WHERE a.id = ?', [$id]);
+    $row = Db::one('SELECT a.*, t.name_de, t.name_en, t.is_sensitive FROM hr_absences a JOIN hr_absence_types t ON t.id = a.type_id WHERE a.id = ?', [$id]);
     same('reported', $row['status']);
     same(null, $row['note'], 'keine Diagnose gespeichert');
     same('Abwesend', Absences::label($row, $lead, 'de'));
@@ -417,6 +433,182 @@ $test('Auswertungen blenden kleine Gruppen aus', function () use ($userBy) {
     $m = Reports::movement($cid);
     check($m['exits'] >= 3, 'Austritte gezählt');
 });
+
+// ---------- Phase 3 ----------
+$test('TOTP nach RFC 6238', function () {
+    $s = \Meridian\Core\Totp::base32Encode('12345678901234567890');
+    same('287082', \Meridian\Core\Totp::code($s, 59));
+    same('081804', \Meridian\Core\Totp::code($s, 1111111109));
+    same('279037', \Meridian\Core\Totp::code($s, 2000000000));
+    check(\Meridian\Core\Totp::verify($s, '287 082', 59) !== null, 'mit Leerzeichen');
+    check(\Meridian\Core\Totp::verify($s, '287082', 59 + 120) === null, 'abgelaufen');
+});
+$test('Login mit zweitem Faktor, Wiederholungsschutz, Wiederherstellungscode', function () use ($userBy) {
+    $u = $userBy('hrlead@demo.test');
+    $secret = \Meridian\Core\Totp::newSecret();
+    [$plain, $hashes] = \Meridian\Core\Totp::recoveryCodes();
+    Db::update('hr_users', ['totp_secret' => Crypto::encrypt($secret), 'totp_enabled' => 1, 'recovery_codes' => json_encode($hashes)], ['id' => $u['id']]);
+    Db::run('DELETE FROM hr_login_attempts');
+    same('2fa', Auth::attempt('hrlead@demo.test', DemoSeeder::PASSWORD));
+    same(null, $_SESSION['uid'] ?? null, 'noch nicht angemeldet');
+    check(!Auth::attemptSecondFactor('000000') || \Meridian\Core\Totp::code($secret) === '000000', 'falscher Code');
+    $code = \Meridian\Core\Totp::code($secret);
+    check(Auth::attemptSecondFactor($code), 'richtiger Code');
+    same((int)$u['id'], $_SESSION['uid'], 'angemeldet');
+    Auth::logout();
+    Auth::attempt('hrlead@demo.test', DemoSeeder::PASSWORD);
+    check(!Auth::attemptSecondFactor($code), 'derselbe Code nicht zweimal');
+    check(Auth::attemptSecondFactor($plain[0]), 'Wiederherstellungscode');
+    Auth::logout();
+    Auth::attempt('hrlead@demo.test', DemoSeeder::PASSWORD);
+    check(!Auth::attemptSecondFactor($plain[0]), 'Wiederherstellungscode nur einmal');
+    same(9, count(json_decode((string)Db::value('SELECT recovery_codes FROM hr_users WHERE id = ?', [$u['id']]), true)));
+    Auth::logout();
+    Db::update('hr_users', ['totp_secret' => null, 'totp_enabled' => 0, 'recovery_codes' => null], ['id' => $u['id']]);
+    Db::run('DELETE FROM hr_login_attempts');
+});
+$test('Einmal-Links und Passwortregeln', function () use ($userBy) {
+    $u = $userBy('ma@demo.test');
+    $tok = \Meridian\Domain\Accounts::createToken((int)$u['id'], 'reset', 1);
+    check(\Meridian\Domain\Accounts::findToken($tok, 'reset') !== null, 'gültig');
+    same(null, \Meridian\Domain\Accounts::findToken($tok, 'invite'), 'falscher Zweck');
+    same(null, \Meridian\Domain\Accounts::findToken(str_repeat('a', 64), 'reset'), 'unbekannt');
+    same(64, strlen((string)Db::value('SELECT token_hash FROM hr_user_tokens ORDER BY id DESC LIMIT 1')), 'nur Hash gespeichert');
+    check(!Db::value('SELECT 1 FROM hr_user_tokens WHERE token_hash = ?', [$tok]), 'kein Klartext in der DB');
+    \Meridian\Domain\Accounts::setPassword((int)$u['id'], 'Neues-Passwort-123');
+    same(null, \Meridian\Domain\Accounts::findToken($tok, 'reset'), 'nach Passwortwechsel ungültig');
+    throwsDomain(fn() => \Meridian\Domain\Accounts::validatePassword((int)$u['company_id'], 'kurz'), 'password.too_short');
+    throwsDomain(fn() => \Meridian\Domain\Accounts::validatePassword((int)$u['company_id'], 'lisa.morgenstern-2026', 'lisa.morgenstern@x.de'), 'password.too_weak');
+    \Meridian\Domain\Accounts::validatePassword((int)$u['company_id'], 'Jans-Passwort-2026', 'jan@x.de');
+    Db::update('hr_users', ['password_hash' => password_hash(DemoSeeder::PASSWORD, PASSWORD_DEFAULT)], ['id' => $u['id']]);
+});
+$test('Module abschalten sperrt Seiten', function () use ($userBy) {
+    $cid = (int)$userBy('hr@demo.test')['company_id'];
+    check(!\Meridian\Domain\Modules::blocks($cid, '/expenses'), 'an');
+    Settings::set($cid, 'module.trips', '0');
+    check(\Meridian\Domain\Modules::blocks($cid, '/trips/overview'), 'Reisen aus');
+    check(\Meridian\Domain\Modules::blocks($cid, '/expenses/3'), 'Spesen hängen an Reisen');
+    check(!\Meridian\Domain\Modules::blocks($cid, '/employees/3'), 'Grundfunktion bleibt');
+    Settings::set($cid, 'module.trips', '1');
+});
+$test('Benachrichtigungen: richtige Empfänger, keine sensiblen Inhalte', function () use ($userBy, $empOf) {
+    \Meridian\Core\Mailer::$capture = [];
+    $ma = $userBy('ma@demo.test');
+    $type = (int)Db::value("SELECT id FROM hr_absence_types WHERE code = 'sick'");
+    $y = (int)gmdate('Y') + 2;
+    Absences::request($empOf($ma), $type, "$y-01-12", "$y-01-13", false, 'Migräne', null, $ma);
+    $mails = \Meridian\Core\Mailer::$capture;
+    same(['lead@demo.test'], array_column($mails, 'to'), 'nur die Teamleitung');
+    check(!str_contains($mails[0]['text'] . $mails[0]['html'], 'Migräne') && !str_contains($mails[0]['text'], 'Krank'), 'kein Grund in der Mail');
+    \Meridian\Core\Mailer::$capture = [];
+    $vac = (int)Db::value("SELECT id FROM hr_absence_types WHERE code = 'vacation'");
+    $id = Absences::request($empOf($ma), $vac, "$y-02-02", "$y-02-03", false, '', null, $ma);
+    same(['lead@demo.test'], array_column(\Meridian\Core\Mailer::$capture, 'to'), 'Freigabe an Teamleitung');
+    \Meridian\Core\Mailer::$capture = [];
+    Absences::decide($id, true, '', $userBy('lead@demo.test'));
+    same('ma@demo.test', \Meridian\Core\Mailer::$capture[0]['to'], 'Ergebnis an die Person');
+    check(str_contains(\Meridian\Core\Mailer::$capture[0]['subject'], 'genehmigt'), 'deutscher Betreff');
+    Db::update('hr_users', ['locale' => 'en', 'notify_email' => 1], ['id' => $ma['id']]);
+    \Meridian\Core\Mailer::$capture = [];
+    \Meridian\Domain\Notify::employee((int)$ma['employee_id'], 'kudos', ['from' => 'Tobias'], '/kudos');
+    same('Kudos from Tobias 🎉', \Meridian\Core\Mailer::$capture[0]['subject'], 'Sprache der Empfängerin');
+    Db::update('hr_users', ['locale' => 'de', 'notify_email' => 0], ['id' => $ma['id']]);
+    \Meridian\Core\Mailer::$capture = [];
+    \Meridian\Domain\Notify::employee((int)$ma['employee_id'], 'kudos', ['from' => 'Tobias'], '/kudos');
+    same([], \Meridian\Core\Mailer::$capture, 'abbestellt');
+    \Meridian\Domain\Notify::user((int)$ma['id'], 'password_reset', [], '/x', true);
+    same(1, count(\Meridian\Core\Mailer::$capture), 'Sicherheitsmails immer');
+    Db::update('hr_users', ['notify_email' => 1], ['id' => $ma['id']]);
+    \Meridian\Core\Mailer::$capture = [];
+    [, $token] = Recruiting::apply((int)$ma['company_id'], null, ['first_name' => 'Ada', 'last_name' => 'L', 'email' => 'ada@example.org'], null, false);
+    $toAda = array_values(array_filter(\Meridian\Core\Mailer::$capture, fn($m) => $m['to'] === 'ada@example.org'));
+    check($toAda && str_contains($toAda[0]['text'], '/bewerbung/status?token=' . $token), 'Eingangsbestätigung mit Statuslink');
+    \Meridian\Core\Mailer::$capture = null;
+});
+$test('Mitarbeitergespräch: Antworten erst nach Freigabe sichtbar', function () use ($userBy) {
+    $lead = $userBy('lead@demo.test');
+    $ma = $userBy('ma@demo.test');
+    $id = \Meridian\Domain\Performance::createReview((int)$ma['employee_id'], null, 'Test', null, $lead);
+    throwsDomain(fn() => \Meridian\Domain\Performance::createReview((int)$lead['employee_id'], null, 'x', null, $ma), 'error.forbidden');
+    $r = Db::one('SELECT * FROM hr_reviews WHERE id = ?', [$id]);
+    same('employee', \Meridian\Domain\Performance::reviewRole($r, $ma));
+    same('manager', \Meridian\Domain\Performance::reviewRole($r, $lead));
+    same(null, \Meridian\Domain\Performance::reviewRole($r, $userBy('hr@demo.test')), 'HR nicht während der Vorbereitung');
+    same(null, \Meridian\Domain\Performance::reviewRole($r, $userBy('gf@demo.test')));
+    $key = \Meridian\Domain\Performance::questions($r['questions'])[1]['key'];
+    \Meridian\Domain\Performance::saveAnswers($id, [$key => 'Mein Entwurf'], false, $ma);
+    $r = Db::one('SELECT * FROM hr_reviews WHERE id = ?', [$id]);
+    same(null, $r['self_shared_at'], 'Entwurf nicht freigegeben');
+    \Meridian\Domain\Performance::saveAnswers($id, [$key => 'Final'], true, $ma);
+    throwsDomain(fn() => \Meridian\Domain\Performance::saveAnswers($id, [$key => 'Änderung'], false, $ma), 'review.already_shared');
+    throwsDomain(fn() => \Meridian\Domain\Performance::complete($id, 'x', $ma), 'error.forbidden');
+    \Meridian\Domain\Performance::complete($id, 'Weiterbildung', $lead);
+    $r = Db::one('SELECT * FROM hr_reviews WHERE id = ?', [$id]);
+    same('hr', \Meridian\Domain\Performance::reviewRole($r, $userBy('hr@demo.test')), 'HR sieht Protokoll');
+    \Meridian\Domain\Performance::acknowledge($id, '', $ma);
+    same('acknowledged', Db::value('SELECT status FROM hr_reviews WHERE id = ?', [$id]));
+});
+$test('1:1: private Notizen nur für die Verfasser', function () use ($userBy) {
+    $lead = $userBy('lead@demo.test');
+    $ma = $userBy('ma@demo.test');
+    $json = \Meridian\Domain\Performance::withPrivateNote(null, $lead, 'nur für mich');
+    $json = \Meridian\Domain\Performance::withPrivateNote($json, $ma, 'meins');
+    check(!str_contains($json, 'nur für mich'), 'verschlüsselt');
+    $row = ['private_notes' => $json];
+    same('nur für mich', \Meridian\Domain\Performance::privateNote($row, $lead));
+    same('meins', \Meridian\Domain\Performance::privateNote($row, $ma));
+    same('', \Meridian\Domain\Performance::privateNote($row, $userBy('hr@demo.test')));
+    check(\Meridian\Domain\Performance::canOneOnOne($ma, (int)$ma['employee_id'], (int)$lead['employee_id']));
+    check(!\Meridian\Domain\Performance::canOneOnOne($userBy('hr@demo.test'), (int)$ma['employee_id'], (int)$lead['employee_id']), 'HR nicht');
+});
+$test('Spesen: Pauschalen, Kürzung, Freigabe', function () use ($userBy, $empOf) {
+    $rate = ['full' => 28.0, 'partial' => 14.0];
+    same(28.0, \Meridian\Domain\Expenses::dayAmount($rate, 'full', false, false, false));
+    same(22.4, \Meridian\Domain\Expenses::dayAmount($rate, 'full', true, false, false), 'Frühstück −20 %');
+    same(0.0, \Meridian\Domain\Expenses::dayAmount($rate, 'partial', true, true, false), 'nie negativ');
+    $ma = $userBy('ma@demo.test');
+    $emp = $empOf($ma);
+    $trip = Trips::request($emp, ['city' => 'Paris', 'start_date' => '2030-03-04', 'end_date' => '2030-03-06', 'purpose' => 'Messe'], $ma);
+    Trips::decide($trip, true, '', $userBy('lead@demo.test'));
+    $id = \Meridian\Domain\Expenses::create($emp, $trip, '', $ma);
+    same(['partial', 'full', 'partial'], array_column(Db::all('SELECT kind FROM hr_expense_days WHERE report_id = ? ORDER BY day', [$id]), 'kind'));
+    $fr = \Meridian\Domain\Expenses::rate((int)$ma['company_id'], 'FR', '2030-03-04');
+    Db::insert('hr_expense_items', ['report_id' => $id, 'expense_date' => '2030-03-04', 'category' => 'transport', 'description' => 'Zug', 'amount' => 120.5, 'created_at' => now()]);
+    $t = \Meridian\Domain\Expenses::recalc($id);
+    same(round(2 * $fr['partial'] + $fr['full'] + 120.5, 2), $t['total']);
+    $r = Db::one('SELECT * FROM hr_expense_reports WHERE id = ?', [$id]);
+    check(!\Meridian\Domain\Expenses::canView($r, $userBy('gf@demo.test')), 'Geschäftsführung nicht');
+    check(\Meridian\Domain\Expenses::canView($r, $userBy('lead@demo.test')), 'Teamleitung');
+    \Meridian\Domain\Expenses::submit($id, $ma);
+    throwsDomain(fn() => \Meridian\Domain\Expenses::decide($id, true, '', $ma), 'error.forbidden');
+    same('approved', \Meridian\Domain\Expenses::decide($id, true, '', $userBy('lead@demo.test')));
+    throwsDomain(fn() => \Meridian\Domain\Expenses::markPaid($id, $userBy('lead@demo.test')), 'error.forbidden');
+    \Meridian\Domain\Expenses::markPaid($id, $userBy('hr@demo.test'));
+    same('paid', Db::value('SELECT status FROM hr_expense_reports WHERE id = ?', [$id]));
+});
+$test('Cron: Erinnerungen nur einmal', function () {
+    if (!is_dir(MERIDIAN_ROOT . '/storage')) {
+        mkdir(MERIDIAN_ROOT . '/storage', 0750, true);
+    }
+    \Meridian\Core\Mailer::$capture = [];
+    $r1 = \Meridian\Domain\Cron::run();
+    $first = count(\Meridian\Core\Mailer::$capture);
+    \Meridian\Core\Mailer::$capture = [];
+    \Meridian\Domain\Cron::run();
+    check($first > 0, 'erste Runde verschickt Erinnerungen');
+    same(0, count(\Meridian\Core\Mailer::$capture), 'zweite Runde nichts Neues');
+    \Meridian\Core\Mailer::$capture = null;
+});
+if (Db::driver() === 'mysql') {
+    $test('Sicherung (MariaDB)', function () {
+        $name = \Meridian\Core\Backup::create('test');
+        $path = \Meridian\Core\Backup::path($name);
+        $sql = str_ends_with($name, '.gz') ? (string)gzdecode((string)file_get_contents($path)) : (string)file_get_contents($path);
+        check(str_contains($sql, 'CREATE TABLE `hr_employees`') && str_contains($sql, 'INSERT INTO `hr_users`'), 'Struktur und Daten');
+        same(null, \Meridian\Core\Backup::path('../config/config.php'), 'kein Pfad-Ausbruch');
+        unlink($path);
+    });
+}
 
 // ---------- Ausführen ----------
 $failed = 0;
