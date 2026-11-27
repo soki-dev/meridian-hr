@@ -17,12 +17,24 @@ final class Notify
     /** An einen Benutzer. $force = auch bei abgeschalteten Benachrichtigungen (Sicherheitsmails). */
     public static function user(int $userId, string $key, array $vars = [], string $link = '/', bool $force = false): void
     {
-        $u = Db::one('SELECT u.id, u.company_id, u.email, u.locale, u.notify_email, u.active, e.first_name, e.last_name
+        $u = Db::one('SELECT u.id, u.company_id, u.email, u.locale, u.notify_email, u.notify_push, u.active, e.first_name, e.last_name
                         FROM hr_users u LEFT JOIN hr_employees e ON e.id = u.employee_id WHERE u.id = ?', [$userId]);
-        if (!$u || (!$u['active'] && !$force) || (!$force && !(int)$u['notify_email'])) {
+        if (!$u || (!$u['active'] && !$force)) {
             return;
         }
         $vars += ['name' => $u['first_name'] ?: $u['email']];
+        if ($u['active'] && !str_contains($link, 'token=')) {
+            // In der App anzeigen und ggf. aufs Handy schicken (nie Einmal-Links)
+            [$subject, $body] = self::render((int)$u['company_id'], $u['locale'] ?: 'de', $key, $vars);
+            Db::insert('hr_notifications', ['user_id' => (int)$u['id'], 'title' => mb_substr($subject, 0, 255), 'body' => Push::withoutGreeting($body),
+                'link' => mb_substr($link, 0, 255), 'created_at' => now()]);
+            if ((int)($u['notify_push'] ?? 1) === 1) {
+                Push::queueForUser((int)$u['company_id'], (int)$u['id'], $subject, $body, $link);
+            }
+        }
+        if (!$force && !(int)$u['notify_email']) {
+            return;
+        }
         self::send((int)$u['company_id'], $u['email'], trim(($u['first_name'] ?? '') . ' ' . ($u['last_name'] ?? '')) ?: null, $u['locale'] ?: 'de', $key, $vars, $link);
     }
 
@@ -63,10 +75,21 @@ final class Notify
         self::send($companyId, $email, $name, $locale, $key, $vars, $link, false);
     }
 
+    /** @return array{0:string,1:string} Betreff und Text in der Sprache der Empfänger */
+    private static function render(int $companyId, string $locale, string $key, array $vars): array
+    {
+        $vars += ['company' => self::companyName($companyId)];
+        return I18n::with($locale, fn() => [t("mail.$key.subject", $vars), t("mail.$key.body", $vars)]);
+    }
+
+    private static function companyName(int $companyId): string
+    {
+        return (string)preg_replace('/\s*\(Demo\)$/', '', (string)Db::value('SELECT name FROM hr_companies WHERE id = ?', [$companyId]));
+    }
+
     private static function send(int $companyId, string $email, ?string $name, string $locale, string $key, array $vars, string $link, bool $internal = true): void
     {
-        $company = (string)Db::value('SELECT name FROM hr_companies WHERE id = ?', [$companyId]);
-        $vars += ['company' => preg_replace('/\s*\(Demo\)$/', '', $company)];
+        $vars += ['company' => self::companyName($companyId)];
         [$subject, $body, $button, $footer] = I18n::with($locale, fn() => [
             t("mail.$key.subject", $vars), t("mail.$key.body", $vars), t('mail.button'), t($internal ? 'mail.footer' : 'mail.footer_external', $vars),
         ]);

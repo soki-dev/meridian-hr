@@ -142,6 +142,63 @@ $me = Auth::user();
   </section>
   <?php endif; ?>
 
+  <?php if (can('admin.settings') || can('admin.users')): ?>
+  <section class="panel span-3" id="app">
+    <h2><?= e(t('app.title')) ?></h2>
+    <div class="app-split">
+      <div class="stack">
+        <p class="muted"><?= e(t('app.intro')) ?></p>
+        <label><?= e(t('app.server_url')) ?><input readonly value="<?= e(rtrim(absolute_url('/'), '/')) ?>" data-select-all></label>
+        <small class="muted"><?= e(t('app.server_url_hint')) ?></small>
+        <?php if ($app['apk']): ?>
+          <label><?= e(t('app.download')) ?><input readonly value="<?= e($app['apk']) ?>" data-select-all></label>
+          <small class="muted"><?= e(t('app.download_hint')) ?></small>
+        <?php endif; ?>
+        <p><strong><?= e(t('app.push')) ?>:</strong> <?= $app['push'] ? e(t('app.push_on', ['account' => (string)$app['account']])) : '<span class="warn-text">' . e(t('app.push_off')) . '</span>' ?><br>
+          <strong><?= e(t('app.devices')) ?>:</strong> <?= count($app['devices']) ?></p>
+        <?php if ($app['push'] && can('admin.settings')): ?>
+          <div class="row">
+            <form method="post" action="/admin/app/test"><?= Csrf::field() ?><button class="btn btn--sm"><?= e(t('app.push_test')) ?></button></form>
+            <form method="post" action="/admin/app/remove" data-confirm="<?= e(t('app.push_remove_confirm')) ?>"><?= Csrf::field() ?><button class="btn btn--sm btn--ghost"><?= e(t('app.push_remove')) ?></button></form>
+          </div>
+        <?php endif; ?>
+      </div>
+      <?php if (can('admin.settings')): ?>
+      <form method="post" action="/admin/app" enctype="multipart/form-data" class="stack">
+        <?= Csrf::field() ?>
+        <strong><?= e(t('app.firebase')) ?></strong>
+        <small class="muted"><?= e(t('app.firebase_hint')) ?></small>
+        <div class="form-grid">
+          <label>API-Key<input name="fcm_api_key" value="<?= e($app['client']['api_key'] ?? '') ?>" autocomplete="off"></label>
+          <label>App-ID<input name="fcm_app_id" value="<?= e($app['client']['app_id'] ?? '') ?>" placeholder="1:1234567890:android:abc…" autocomplete="off"></label>
+          <label><?= e(t('app.project_id')) ?><input name="fcm_project_id" value="<?= e($app['client']['project_id'] ?? '') ?>" autocomplete="off"></label>
+          <label><?= e(t('app.sender_id')) ?><input name="fcm_sender_id" value="<?= e($app['client']['sender_id'] ?? '') ?>" autocomplete="off"></label>
+        </div>
+        <label><?= e(t('app.service_account')) ?><input type="file" name="service_account_file" accept=".json,application/json"></label>
+        <small class="muted"><?= e(t($app['account'] ? 'app.service_account_saved' : 'app.service_account_hint')) ?></small>
+        <button class="btn btn--primary"><?= e(t('common.save')) ?></button>
+      </form>
+      <?php endif; ?>
+    </div>
+    <?php if ($app['devices'] && can('admin.users')): ?>
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th><?= e(t('app.person')) ?></th><th><?= e(t('app.device')) ?></th><th><?= e(t('app.last_used')) ?></th><th>Push</th><th></th></tr></thead>
+      <tbody>
+      <?php foreach ($app['devices'] as $d): ?>
+        <tr><td><?= e(trim(($d['first_name'] ?? '') . ' ' . ($d['last_name'] ?? '')) ?: $d['email']) ?></td>
+          <td><?= e($d['device_name'] ?: 'Android') ?><?= $d['app_version'] ? ' <small class="muted">· App ' . e($d['app_version']) . '</small>' : '' ?></td>
+          <td><?= $d['last_used_at'] ? e(local_time($d['last_used_at'], user_tz(), 'd.m.Y H:i')) : '–' ?></td>
+          <td><?= (int)$d['push'] ? '✓' : '–' ?></td>
+          <td><form method="post" action="/devices/<?= (int)$d['id'] ?>/revoke" data-confirm="<?= e(t('app.revoke_confirm')) ?>"><?= Csrf::field() ?><button class="btn btn--sm btn--ghost"><?= e(t('app.revoke')) ?></button></form></td></tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    </div>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
+
   <?php if (can('admin.settings')): ?>
   <section class="panel span-3" id="backups">
     <div class="row"><h2 class="grow"><?= e(t('admin.backups')) ?></h2>

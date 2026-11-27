@@ -11,7 +11,7 @@ declare(strict_types=1);
  * Danach sperrt und löscht sich der Assistent selbst.
  */
 
-const MI_VERSION = '1.0.1';
+const MI_VERSION = '1.1.0';
 const MI_MIN_PHP = '8.1.0';
 
 $MI_ROOT = __DIR__;

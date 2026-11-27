@@ -60,6 +60,11 @@ Unter *Verwaltung → System* siehst du, wann der Cronjob zuletzt gelaufen ist.
 3. *Verwaltung*: Standorte, Abteilungen, Module, Datenschutz und Löschfristen prüfen.
 4. *Spesen → Pauschalen*: Verpflegungspauschalen mit den aktuellen Sätzen abgleichen (die mitgelieferten Werte sind Beispiele).
 
+## 6. Android-App (ab 1.1.0)
+
+Nach dem Update steht unter *Verwaltung → App & Push* der Download-Link der App und die Server-Adresse für die App.
+Push-Benachrichtigungen (Firebase) sind optional. Schritt-für-Schritt-Anleitung: **APP.md**.
+
 ## Update
 
 1. Neue `meridian-hr-<version>.zip` **und** die neue `install.php` in denselben Ordner hochladen.

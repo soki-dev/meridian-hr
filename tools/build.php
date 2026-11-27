@@ -20,7 +20,7 @@ if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
     exit(1);
 }
 
-$include = ['.htaccess', 'VERSION', 'CHANGELOG.md', 'README.md', 'INSTALL.md', 'cron.php', 'bin', 'config/.htaccess', 'config/config.example.php',
+$include = ['.htaccess', 'VERSION', 'CHANGELOG.md', 'README.md', 'INSTALL.md', 'APP.md', 'cron.php', 'bin', 'config/.htaccess', 'config/config.example.php',
     'database', 'docs', 'lang', 'public', 'src', 'templates', 'storage/.htaccess', 'storage/.gitkeep'];
 $excludePattern = '#(^|/)(\.DS_Store|Thumbs\.db)$|\.sqlite$|^storage/(uploads|backups)/#';
 
@@ -55,9 +55,21 @@ foreach ($files as $f) {
     }
 }
 
+// Quelle je Datei im Paket (normalerweise derselbe Pfad im Repository)
+$sources = array_combine($files, array_map(fn($f) => $root . '/' . $f, $files));
+
+// Android-App: fertige APK (android/ → ./gradlew assembleRelease) mit ausliefern, damit Mitarbeitende
+// sie direkt vom eigenen Server laden können (…/app/meridian-hr.apk)
+$apk = $root . '/android/app/build/outputs/apk/release/app-release.apk';
+if (is_file($apk)) {
+    $sources['public/app/meridian-hr.apk'] = $apk;
+    @mkdir($root . '/dist', 0755, true);
+    copy($apk, $root . '/dist/meridian-hr.apk');
+}
+
 $manifest = ['name' => 'meridian-hr', 'version' => $version, 'built_at' => gmdate('c'), 'files' => []];
-foreach ($files as $f) {
-    $manifest['files'][$f] = hash_file('sha256', $root . '/' . $f);
+foreach ($sources as $f => $src) {
+    $manifest['files'][$f] = hash_file('sha256', $src);
 }
 
 @mkdir($root . '/dist', 0755, true);
@@ -70,8 +82,8 @@ if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
     fwrite(STDERR, "ZIP konnte nicht erstellt werden\n");
     exit(1);
 }
-foreach ($files as $f) {
-    $zip->addFile($root . '/' . $f, $f);
+foreach ($sources as $f => $src) {
+    $zip->addFile($src, $f);
 }
 $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 $zip->close();

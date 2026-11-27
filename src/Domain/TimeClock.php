@@ -26,7 +26,8 @@ final class TimeClock
     }
 
     /**
-     * @param array{place:string,location_id?:?int,place_label?:?string,task_id?:?int,approx_lat?:?float,approx_lng?:?float} $opts
+     * @param array{place:string,location_id?:?int,place_label?:?string,task_id?:?int,approx_lat?:?float,approx_lng?:?float,at?:?string,source?:string} $opts
+     *        at = Zeitpunkt (UTC) einer offline in der App erfassten Stempelung, sonst jetzt
      */
     public static function clockIn(array $employee, array $opts): int
     {
@@ -56,15 +57,16 @@ final class TimeClock
             $taskId = null;
         }
 
-        return Db::tx(function () use ($employee, $place, $locationId, $opts, $taskId) {
+        $at = self::checkedTime((int)$employee['id'], $opts['at'] ?? null, null);
+        return Db::tx(function () use ($employee, $place, $locationId, $opts, $taskId, $at) {
             $id = Db::insert('hr_time_entries', [
                 'employee_id' => (int)$employee['id'],
-                'started_at' => now(),
+                'started_at' => $at,
                 'work_place' => $place,
                 'location_id' => $locationId,
                 'place_label' => mb_substr((string)($opts['place_label'] ?? ''), 0, 190) ?: null,
                 'task_id' => $taskId,
-                'source' => 'web',
+                'source' => in_array($opts['source'] ?? 'web', ['web', 'app', 'app_offline'], true) ? ($opts['source'] ?? 'web') : 'web',
                 'created_at' => now(),
             ]);
             if ($taskId) {
@@ -75,17 +77,39 @@ final class TimeClock
         });
     }
 
-    public static function clockOut(array $employee): void
+    public static function clockOut(array $employee, ?string $at = null): void
     {
         $entry = self::openEntry((int)$employee['id']);
         if (!$entry) {
             throw new \DomainException('time.not_in');
         }
-        Db::tx(function () use ($entry, $employee) {
-            Db::run('UPDATE hr_breaks SET ended_at = ? WHERE time_entry_id = ? AND ended_at IS NULL', [now(), $entry['id']]);
-            Db::update('hr_time_entries', ['ended_at' => now()], ['id' => $entry['id']]);
+        $at = self::checkedTime((int)$employee['id'], $at, $entry);
+        Db::tx(function () use ($entry, $employee, $at) {
+            Db::run('UPDATE hr_breaks SET ended_at = ? WHERE time_entry_id = ? AND ended_at IS NULL', [$at, $entry['id']]);
+            Db::update('hr_time_entries', ['ended_at' => $at], ['id' => $entry['id']]);
             Db::run('DELETE FROM hr_presence WHERE employee_id = ?', [$employee['id']]);
         });
+    }
+
+    /** Offline-Zeitpunkt prüfen: höchstens 48 h zurück, nicht in der Zukunft, nicht vor der letzten Stempelung. */
+    public const OFFLINE_MAX_HOURS = 48;
+
+    private static function checkedTime(int $employeeId, ?string $at, ?array $openEntry): string
+    {
+        if ($at === null || $at === '') {
+            return now();
+        }
+        $ts = strtotime($at . ' UTC');
+        if ($ts === false || $ts > time() + 120 || $ts < time() - self::OFFLINE_MAX_HOURS * 3600) {
+            throw new \DomainException('time.offline_too_old');
+        }
+        $ts = min($ts, time());
+        $last = $openEntry ? strtotime($openEntry['started_at'] . ' UTC')
+            : (($v = Db::value('SELECT MAX(ended_at) FROM hr_time_entries WHERE employee_id = ?', [$employeeId])) ? strtotime($v . ' UTC') : 0);
+        if ($ts < $last) {
+            throw new \DomainException('time.offline_conflict');
+        }
+        return gmdate('Y-m-d H:i:s', $ts);
     }
 
     public static function toggleBreak(array $employee): bool
@@ -174,6 +198,25 @@ final class TimeClock
             [$employeeId, $dayStart->format('Y-m-d H:i:s')]);
         $eval = WorkTimeRules::evaluateDay($segments, $prev ? strtotime($prev . ' UTC') : null);
         return ['entries' => $entries] + $eval;
+    }
+
+    /** Korrekturantrag entscheiden (Web und App). @return string approved|rejected */
+    public static function decideCorrection(int $id, bool $approve, array $user): string
+    {
+        $c = Db::one("SELECT c.*, l.timezone FROM hr_time_corrections c JOIN hr_employees e ON e.id = c.employee_id
+                        LEFT JOIN hr_locations l ON l.id = e.location_id WHERE c.id = ? AND c.status = 'pending'", [$id]);
+        if (!$c || !Team::canApprove($user, (int)$c['employee_id'], 'time')) {
+            throw new \DomainException('error.forbidden');
+        }
+        $date = local_time($c['requested_start'], $c['timezone'] ?: 'Europe/Berlin', 'd.m.Y');
+        if ($approve) {
+            self::applyCorrection($c, $user);
+        } else {
+            Db::update('hr_time_corrections', ['status' => 'rejected', 'decided_by' => $user['id'], 'decided_at' => now()], ['id' => $id]);
+            Audit::log('time.correction_rejected', 'time_correction', $id, [], $user);
+        }
+        Notify::employee((int)$c['employee_id'], $approve ? 'correction_approved' : 'correction_rejected', ['date' => $date], '/time');
+        return $approve ? 'approved' : 'rejected';
     }
 
     /** Korrektur freigeben und anwenden. Originalwerte bleiben im Audit-Log erhalten. */

@@ -7,6 +7,8 @@ nachvollziehbar. Drumherum gibt es das, was eine Personalabteilung im Alltag bra
 **Installation auf Strato:** zwei Dateien hochladen, `install.php` im Browser öffnen – siehe [`INSTALL.md`](INSTALL.md).
 Aktuelle Version: siehe [`VERSION`](VERSION), Änderungen in [`CHANGELOG.md`](CHANGELOG.md).
 
+**Android-App** (ab 1.1.0): Stempeln mit Widget und offline, Urlaub, Spesen mit Belegfoto, Freigaben, Push – siehe [`APP.md`](APP.md), Quellcode in `android/`.
+
 Grundlage ist das Konzept in [`docs/konzept.md`](docs/konzept.md). Welche offenen Fragen für das MVP wie entschieden wurden,
 steht in [`docs/entscheidungen.md`](docs/entscheidungen.md).
 

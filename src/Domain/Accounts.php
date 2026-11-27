@@ -34,6 +34,8 @@ final class Accounts
     {
         Db::update('hr_users', ['password_hash' => password_hash($password, PASSWORD_DEFAULT), 'password_changed_at' => now()], ['id' => $userId]);
         Db::run('UPDATE hr_user_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL', [now(), $userId]);
+        // Neues Passwort: angemeldete Handys müssen sich neu anmelden
+        Db::run('UPDATE hr_api_tokens SET revoked_at = ?, push_token = NULL WHERE user_id = ? AND revoked_at IS NULL', [now(), $userId]);
     }
 
     /** Einmal-Link erzeugen. Gibt den Klartext-Token zurück (nur für die Mail). */

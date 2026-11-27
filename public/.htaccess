@@ -1,7 +1,12 @@
 # Apache (Strato): Alle Anfragen ohne passende Datei an index.php
 Options -Indexes
+# Android-App zum Herunterladen
+AddType application/vnd.android.package-archive .apk
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  # App-Anmeldung: Authorization-Header an PHP weiterreichen (fehlt sonst bei PHP als CGI/FastCGI)
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^ index.php [QSA,L]
 </IfModule>

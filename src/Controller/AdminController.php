@@ -38,6 +38,13 @@ final class AdminController
                                                     ORDER BY e.last_name', [$cid]) : [],
             'timezones' => \DateTimeZone::listIdentifiers(),
             'backups' => can('admin.settings') ? \Meridian\Core\Backup::list() : [],
+            'app' => [
+                'push' => \Meridian\Domain\Push::enabled($cid),
+                'account' => \Meridian\Domain\Push::serviceAccountEmail($cid),
+                'client' => json_decode(Settings::get($cid, 'push.client'), true) ?: [],
+                'devices' => AppController::devices(null, $cid),
+                'apk' => AppController::apkUrl(),
+            ],
             'system' => [
                 'version' => trim((string)@file_get_contents(MERIDIAN_ROOT . '/VERSION')) ?: 'dev',
                 'cron_url' => !empty($GLOBALS['config']['cron_token']) ? absolute_url('/cron?token=' . $GLOBALS['config']['cron_token']) : null,

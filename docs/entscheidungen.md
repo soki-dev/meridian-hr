@@ -87,3 +87,13 @@ und löscht sich selbst, PHP 8.2+, Cron per URL, Upload als ZIP + `install.php`.
 3. Schichtplanung, Lernen/Weiterbildung, Lohn-Export im DATEV-Format
 4. SSO (Microsoft/Google), PWA für die Stempeluhr
 5. Betriebsvereinbarungs- und DSFA-Vorlagen
+
+## Android-App (1.1.0)
+
+- **Native App statt Webview:** Kotlin + Jetpack Compose, damit Stempeln offline, ein Widget und die Kamera für Belege sauber funktionieren.
+- **Eine APK für alle Server:** Die Server-Adresse wird beim ersten Start eingegeben; die Firebase-Konfiguration liefert der eigene Server (`/api/v1/info`). Keine `google-services.json` in der App.
+- **Geräte-Token statt Passwort:** Anmeldung mit E-Mail, Passwort und ggf. 2FA ergibt ein zufälliges Token (90 Tage gleitend), auf dem Server nur als SHA-256 gespeichert, auf dem Handy mit dem Android-Keystore verschlüsselt. Passwortwechsel, Deaktivierung oder nachträgliche 2FA-Pflicht sperren es.
+- **Offline-Stempeln:** Zeitpunkt des Tippens zählt; jede Stempelung hat eine `client_ref` und wird nur einmal verbucht. Nachträge bis 48 h, nicht vor der letzten Buchung, Pausen nur online; Quelle `app_offline` und Audit-Eintrag.
+- **Push:** Firebase HTTP v1 mit Dienstkonto (JWT RS256, ohne Zusatzbibliotheken), Inhalt wie die Mail-Betreffzeile, nie Einmal-Links. Benachrichtigungen werden zusätzlich in der App gespeichert (180 Tage).
+- **Verteilung:** Direkt-Installation (APK liegt dem Update-Paket bei). Play Store ist möglich, aber nicht nötig.
+

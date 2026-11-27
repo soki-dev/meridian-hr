@@ -9,6 +9,7 @@
       <label><?= e(t('account.language')) ?><select name="locale">
         <?php foreach (I18n::LOCALES as $l): ?><option value="<?= $l ?>"<?= $row['locale'] === $l ? ' selected' : '' ?>><?= $l === 'de' ? 'Deutsch' : 'English' ?></option><?php endforeach; ?></select></label>
       <label class="check"><input type="checkbox" name="notify_email" value="1"<?= (int)$row['notify_email'] ? ' checked' : '' ?>> <?= e(t('account.notify_email')) ?></label>
+      <label class="check"><input type="checkbox" name="notify_push" value="1"<?= (int)($row['notify_push'] ?? 1) ? ' checked' : '' ?>> <?= e(t('account.notify_push')) ?></label>
       <small class="muted"><?= e(t('account.notify_hint')) ?></small>
       <button class="btn"><?= e(t('common.save')) ?></button>
     </form>
@@ -54,5 +55,17 @@
             <button class="btn btn--primary"><?= e(t('2fa.activate')) ?></button></form></li>
       </ol>
     <?php endif; ?>
+  </section>
+  <section class="panel" id="devices">
+    <h2><?= e(t('app.my_devices')) ?></h2>
+    <p class="muted"><?= e(t('app.my_devices_hint')) ?></p>
+    <?php if ($apk): ?><p><a class="btn btn--sm" href="<?= e($apk) ?>"><?= e(t('app.download_button')) ?></a></p><?php endif; ?>
+    <ul class="filelist">
+      <?php foreach ($devices as $d): ?>
+        <li><span class="grow"><?= e($d['device_name'] ?: 'Android') ?><br><small class="muted"><?= e(t('app.last_used')) ?>: <?= $d['last_used_at'] ? e(local_time($d['last_used_at'], user_tz(), 'd.m.Y H:i')) : '–' ?><?= (int)$d['push'] ? ' · Push' : '' ?></small></span>
+          <form method="post" action="/devices/<?= (int)$d['id'] ?>/revoke"><?= Csrf::field() ?><button class="btn btn--sm btn--ghost"><?= e(t('app.revoke')) ?></button></form></li>
+      <?php endforeach; ?>
+      <?php if (!$devices): ?><li class="muted"><?= e(t('app.no_devices')) ?></li><?php endif; ?>
+    </ul>
   </section>
 </div>

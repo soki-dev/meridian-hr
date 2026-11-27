@@ -33,6 +33,11 @@ final class Cron
             Db::run('DELETE FROM hr_mail_queue WHERE sent_at IS NOT NULL AND sent_at < ?', [gmdate('Y-m-d H:i:s', time() - 86400 * 30)]);
             Db::run('DELETE FROM hr_user_tokens WHERE expires_at < ?', [gmdate('Y-m-d H:i:s', time() - 86400 * 7)]);
             $log['mails_sent'] = Mailer::flush(200);
+            $log['push_sent'] = Push::flush(200);
+            Db::run('DELETE FROM hr_api_challenges WHERE expires_at < ?', [now()]);
+            Db::run('DELETE FROM hr_api_tokens WHERE expires_at < ? OR revoked_at < ?', [now(), gmdate('Y-m-d H:i:s', time() - 86400 * 30)]);
+            Db::run('DELETE FROM hr_api_events WHERE created_at < ?', [gmdate('Y-m-d H:i:s', time() - 86400 * 30)]);
+            Db::run('DELETE FROM hr_notifications WHERE created_at < ?', [gmdate('Y-m-d H:i:s', time() - 86400 * 180)]);
             file_put_contents(MERIDIAN_ROOT . '/storage/cron.last', gmdate('c'));
         } finally {
             if ($lock) {

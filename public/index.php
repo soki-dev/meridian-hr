@@ -30,9 +30,12 @@ if (!is_file(dirname(__DIR__) . '/config/config.php') && is_file(dirname(__DIR__
 require dirname(__DIR__) . '/src/bootstrap.php';
 
 $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
-session_name('meridian');
-session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
-session_start();
+$isApi = str_starts_with(request_path() . '/', '/api/v1/');
+if (!$isApi) {
+    session_name('meridian');
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+    session_start();
+}
 
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 header('X-Content-Type-Options: nosniff');
@@ -48,6 +51,13 @@ try {
     exit;
 }
 $GLOBALS['config'] = $config;
+
+// Schnittstelle für die Android-App: eigenes JSON-Format, Token statt Session
+if ($isApi) {
+    I18n::setLocale($config['default_locale'] ?? 'de');
+    \Meridian\Api\Api::serve(request_path());
+    exit;
+}
 I18n::setLocale($_SESSION['locale'] ?? Auth::user()['locale'] ?? $config['default_locale'] ?? 'de');
 
 $r = new Router();
@@ -218,6 +228,10 @@ $r->post('/admin/users', [C\AdminController::class, 'saveUser']);
 $r->get('/admin/audit', [C\AdminController::class, 'audit']);
 $r->post('/admin/test-mail', [C\AdminController::class, 'testMail']);
 $r->post('/admin/backup', [C\AdminController::class, 'backup']);
+$r->post('/admin/app', [C\AppController::class, 'save']);
+$r->post('/admin/app/test', [C\AppController::class, 'test']);
+$r->post('/admin/app/remove', [C\AppController::class, 'remove']);
+$r->post('/devices/{id}/revoke', [C\AppController::class, 'revoke']);
 $r->get('/admin/backup', [C\AdminController::class, 'downloadBackup']);
 
 // Sitzung nach Inaktivität beenden; 2FA-Pflicht durchsetzen

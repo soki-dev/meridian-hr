@@ -203,6 +203,7 @@ legend { font-weight: 600; font-size: .9rem; padding: 0 6px; }
 .table--matrix td { text-align: center; color: var(--accent); }
 .table--matrix tbody th { text-transform: none; letter-spacing: 0; font-size: .88rem; color: var(--text); font-weight: 500; }
 .row--table { display: grid; grid-template-columns: 1.4fr 1fr auto auto 1.2fr 40px auto; gap: 6px; }
+.app-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 24px; align-items: start; margin-bottom: 16px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 .facts dt { color: var(--muted); font-size: .88rem; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -331,6 +332,7 @@ body.bare { display: grid; place-items: center; padding: 24px; }
   .span-2, .span-3 { grid-column: auto; }
   .choices { grid-template-columns: repeat(2, 1fr); }
   .login { grid-template-columns: 1fr; }
+  .app-split { grid-template-columns: 1fr; }
   .demo-grid { grid-template-columns: 1fr; }
   .topbar .pill { display: none; }
 }

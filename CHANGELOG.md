@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.1.0 – Android-App
+- **Android-App** (`dist/meridian-hr.apk`, Anleitung in `APP.md`): Stempeluhr mit Widget und Offline-Nachtrag, Urlaub & Abwesenheit, Spesen mit Belegfoto, Freigaben für Teamleitung/HR, Benachrichtigungen.
+- **Push-Benachrichtigungen** über Firebase (optional): Einrichtung unter *Verwaltung → App & Push*, Test-Push, Dienstkonto verschlüsselt gespeichert. Ohne Push holt die App Neuigkeiten etwa alle 15 Minuten.
+- **App-Schnittstelle** `/api/v1` mit Geräte-Token (Anmeldung inkl. 2FA, Pflicht je Rolle wird beachtet); Geräteübersicht für Admins und unter *Konto → Meine Geräte*; Passwortwechsel meldet alle Geräte ab.
+- Benachrichtigungen erscheinen zusätzlich in der App; *Konto*: Push an-/abschalten.
+- Die APK liegt dem Update-Paket bei und ist danach unter `…/app/meridian-hr.apk` herunterladbar.
+
 ## 1.0.1
 - **Installation im Unterordner** (z. B. `deine-domain.de/hr/`): Links, Formulare, Weiterleitungen, Mails, Cron-URL und Globus berücksichtigen jetzt den Ordner. Vorher endete eine solche Installation nach dem Assistenten auf einer 404-Seite.
 - Beim Update wird die gespeicherte Adresse (`base_url`) automatisch an den tatsächlichen Ordner angepasst.

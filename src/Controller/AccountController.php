@@ -33,6 +33,8 @@ final class AccountController
             'recovery' => $_SESSION['show_recovery'] ?? null,
             'recoveryLeft' => count(json_decode((string)$row['recovery_codes'], true) ?: []),
             'minLength' => Accounts::minLength((int)$u['company_id']),
+            'devices' => AppController::devices((int)$u['id'], (int)$u['company_id']),
+            'apk' => AppController::apkUrl(),
         ]);
         unset($_SESSION['show_recovery']);
     }
@@ -41,7 +43,8 @@ final class AccountController
     {
         $u = $this->user();
         $locale = in_array(input('locale'), I18n::LOCALES, true) ? input('locale') : 'de';
-        Db::update('hr_users', ['locale' => $locale, 'notify_email' => input('notify_email') === '1' ? 1 : 0], ['id' => $u['id']]);
+        Db::update('hr_users', ['locale' => $locale, 'notify_email' => input('notify_email') === '1' ? 1 : 0,
+            'notify_push' => input('notify_push') === '1' ? 1 : 0], ['id' => $u['id']]);
         $_SESSION['locale'] = $locale;
         flash(I18n::with($locale, fn() => t('admin.saved')));
         redirect('/account');

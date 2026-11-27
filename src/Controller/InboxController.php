@@ -3,12 +3,9 @@ declare(strict_types=1);
 
 namespace Meridian\Controller;
 
-use Meridian\Core\Audit;
-use Meridian\Core\Db;
 use Meridian\Core\View;
 use Meridian\Domain\Absences;
 use Meridian\Domain\Inbox;
-use Meridian\Domain\Team;
 use Meridian\Domain\TimeClock;
 
 final class InboxController
@@ -68,20 +65,11 @@ final class InboxController
 
     public function correction(int $id): void
     {
-        $u = $this->user();
-        $c = Db::one("SELECT * FROM hr_time_corrections WHERE id = ? AND status = 'pending'", [$id]);
-        if (!$c || !Team::canApprove($u, (int)$c['employee_id'], 'time')) {
+        try {
+            $status = TimeClock::decideCorrection($id, input('decision') === 'approve', $this->user());
+            flash(t('inbox.correction_' . $status));
+        } catch (\DomainException) {
             $this->notFound();
-        }
-        if (input('decision') === 'approve') {
-            TimeClock::applyCorrection($c, $u);
-            \Meridian\Domain\Notify::employee((int)$c['employee_id'], 'correction_approved', ['date' => local_time($c['requested_start'], user_tz(), 'd.m.Y')], '/time');
-            flash(t('inbox.correction_approved'));
-        } else {
-            Db::update('hr_time_corrections', ['status' => 'rejected', 'decided_by' => $u['id'], 'decided_at' => now()], ['id' => $id]);
-            Audit::log('time.correction_rejected', 'time_correction', $id);
-            \Meridian\Domain\Notify::employee((int)$c['employee_id'], 'correction_rejected', ['date' => local_time($c['requested_start'], user_tz(), 'd.m.Y')], '/time');
-            flash(t('inbox.correction_rejected'));
         }
         redirect('/inbox');
     }

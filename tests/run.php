@@ -610,6 +610,205 @@ if (Db::driver() === 'mysql') {
     });
 }
 
+// ---------- App-Schnittstelle (Android) ----------
+$api = function (string $method, string $path, ?string $token = null, array $body = []): array {
+    $query = [];
+    if (str_contains($path, '?')) {
+        [$path, $qs] = explode('?', $path, 2);
+        parse_str($qs, $query);
+    }
+    Auth::actAs(null);
+    [$status, $res] = (new \Meridian\Api\Api())->handle($method, '/api/v1' . $path, ['authorization' => $token ? 'Bearer ' . $token : ''], $body, $query);
+    Auth::actAs(null);
+    return [$status, $res];
+};
+$appLogin = function (string $email) use ($api): string {
+    Db::run('DELETE FROM hr_login_attempts');
+    [$s, $r] = $api('POST', '/auth/login', null, ['email' => $email, 'password' => DemoSeeder::PASSWORD, 'device' => 'Pixel Test']);
+    same(200, $s, 'Login ' . $email . ' ' . json_encode($r));
+    return $r['token'];
+};
+$test('App: Anmeldung, Token, Abmeldung', function () use ($api, $appLogin) {
+    [$s, $r] = $api('GET', '/info');
+    same(200, $s);
+    check($r['api'] === 1 && $r['push'] === null, 'Info ohne Push');
+    Db::run('DELETE FROM hr_login_attempts');
+    [$s, $r] = $api('POST', '/auth/login', null, ['email' => 'ma@demo.test', 'password' => 'falsch']);
+    same(401, $s, 'falsches Passwort');
+    same('login_failed', $r['error']);
+    $tok = $appLogin('ma@demo.test');
+    same(64, strlen($tok));
+    same(0, (int)Db::value('SELECT COUNT(*) FROM hr_api_tokens WHERE token_hash = ?', [$tok]), 'nur Hash gespeichert');
+    [$s, $r] = $api('GET', '/me', $tok);
+    same(200, $s);
+    same('ma@demo.test', $r['email']);
+    check($r['modules']['time'] && !$r['approver'], 'Module, keine Freigaben');
+    same(401, $api('GET', '/me', str_repeat('0', 64))[0], 'falsches Token');
+    same(401, $api('GET', '/me')[0], 'ohne Token');
+    same(200, $api('POST', '/auth/logout', $tok)[0]);
+    same(401, $api('GET', '/me', $tok)[0], 'nach Abmeldung');
+});
+$test('App: 2FA-Anmeldung und 2FA-Pflicht', function () use ($api, $userBy) {
+    $u = $userBy('hr@demo.test');
+    $secret = \Meridian\Core\Totp::newSecret();
+    Db::update('hr_users', ['totp_secret' => Crypto::encrypt($secret), 'totp_enabled' => 1], ['id' => $u['id']]);
+    Db::run('DELETE FROM hr_login_attempts');
+    [$s, $r] = $api('POST', '/auth/login', null, ['email' => 'hr@demo.test', 'password' => DemoSeeder::PASSWORD]);
+    check($s === 200 && $r['two_factor'] === true && !isset($r['token']), 'erst Code');
+    $challenge = $r['challenge'];
+    same(401, $api('POST', '/auth/2fa', null, ['challenge' => $challenge, 'code' => '12345'])[0], 'falscher Code');
+    [$s, $r] = $api('POST', '/auth/2fa', null, ['challenge' => $challenge, 'code' => \Meridian\Core\Totp::code($secret)]);
+    same(200, $s, json_encode($r));
+    check(strlen($r['token']) === 64, 'Token nach Code');
+    same(401, $api('POST', '/auth/2fa', null, ['challenge' => $challenge, 'code' => \Meridian\Core\Totp::code($secret)])[0], 'Challenge nur einmal');
+    Db::update('hr_users', ['totp_secret' => null, 'totp_enabled' => 0], ['id' => $u['id']]);
+    // Pflicht für die Rolle, aber nicht eingerichtet: kein App-Login, bestehende Tokens ungültig
+    Settings::set((int)$u['company_id'], 'security.2fa_roles', 'hr');
+    Db::run('DELETE FROM hr_login_attempts');
+    [$s, $r2] = $api('POST', '/auth/login', null, ['email' => 'hr@demo.test', 'password' => DemoSeeder::PASSWORD]);
+    same(403, $s);
+    same('2fa_setup_required', $r2['error']);
+    same(401, $api('GET', '/me', $r['token'])[0], 'Token gesperrt, solange 2FA fehlt');
+    Settings::set((int)$u['company_id'], 'security.2fa_roles', '');
+    Db::run('DELETE FROM hr_login_attempts');
+});
+$test('App: Stempeln, offline nachgetragen, nur einmal verbucht', function () use ($api, $appLogin, $userBy, $empOf) {
+    $u = $userBy('ma@demo.test');
+    if (TimeClock::openEntry((int)$u['employee_id'])) {
+        TimeClock::clockOut($empOf($u));
+    }
+    Db::run('DELETE FROM hr_time_entries WHERE employee_id = ? AND started_at > ?', [$u['employee_id'], gmdate('Y-m-d H:i:s', time() - 86400 * 3)]);
+    $tok = $appLogin('ma@demo.test');
+    [$s, $r] = $api('POST', '/clock', $tok, ['action' => 'in', 'place' => 'home']);
+    same(200, $s, json_encode($r));
+    same('in', $r['status']);
+    same('app', Db::value('SELECT source FROM hr_time_entries WHERE employee_id = ? AND ended_at IS NULL', [$u['employee_id']]));
+    check((bool)Db::value('SELECT 1 FROM hr_presence WHERE employee_id = ?', [$u['employee_id']]), 'auf dem Globus');
+    same('break', $api('POST', '/clock', $tok, ['action' => 'break'])[1]['status']);
+    same('in', $api('POST', '/clock', $tok, ['action' => 'break'])[1]['status']);
+    same(422, $api('POST', '/clock', $tok, ['action' => 'in'])[0], 'schon eingestempelt');
+    same('out', $api('POST', '/clock', $tok, ['action' => 'out'])[1]['status']);
+    Db::run('DELETE FROM hr_time_entries WHERE employee_id = ? AND started_at > ?', [$u['employee_id'], gmdate('Y-m-d H:i:s', time() - 86400 * 3)]);
+    // Offline: vor 30 Minuten ein-, vor 5 Minuten ausgestempelt, doppelt gesendet
+    same('in', $api('POST', '/clock', $tok, ['action' => 'in', 'at' => gmdate('Y-m-d\TH:i:s\Z', time() - 1800), 'client_ref' => 'abc-0'])[1]['status']);
+    $at = gmdate('Y-m-d\TH:i:s\Z', time() - 300);
+    [$s, $r] = $api('POST', '/clock', $tok, ['action' => 'out', 'at' => $at, 'client_ref' => 'abc-1']);
+    same('out', $r['status']);
+    same(gmdate('Y-m-d H:i:s', time() - 300), Db::value('SELECT ended_at FROM hr_time_entries WHERE employee_id = ? ORDER BY id DESC LIMIT 1', [$u['employee_id']]));
+    [$s, $r] = $api('POST', '/clock', $tok, ['action' => 'out', 'at' => $at, 'client_ref' => 'abc-1']);
+    check($s === 200 && $r['duplicate'] === true, 'zweites Senden ignoriert');
+    check(!Db::value('SELECT 1 FROM hr_presence WHERE employee_id = ?', [$u['employee_id']]), 'vom Globus');
+    // Offline-Einstempeln vor dem letzten Ausstempeln: Konflikt
+    same('time.offline_conflict', $api('POST', '/clock', $tok, ['action' => 'in', 'at' => gmdate('Y-m-d\TH:i:s\Z', time() - 3600), 'client_ref' => 'abc-2'])[1]['error']);
+    same('time.offline_too_old', $api('POST', '/clock', $tok, ['action' => 'in', 'at' => gmdate('Y-m-d\TH:i:s\Z', time() - 86400 * 3)])[1]['error']);
+    [$s, $r] = $api('POST', '/clock', $tok, ['action' => 'in', 'at' => gmdate('Y-m-d\TH:i:s\Z', time() - 240), 'client_ref' => 'abc-3']);
+    same('in', $r['status']);
+    same('app_offline', Db::value('SELECT source FROM hr_time_entries WHERE employee_id = ? AND ended_at IS NULL', [$u['employee_id']]));
+    $api('POST', '/clock', $tok, ['action' => 'out']);
+    [$s, $home] = $api('GET', '/home', $tok);
+    check($home['clock']['status'] === 'out' && isset($home['vacation']['remaining']), 'Übersicht');
+});
+$test('App: Urlaub beantragen, Teamleitung genehmigt, Benachrichtigung und Push', function () use ($api, $appLogin, $userBy) {
+    $ma = $userBy('ma@demo.test');
+    $cid = (int)$ma['company_id'];
+    // Push mit selbst erzeugtem Dienstkonto, Google wird simuliert
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    \Meridian\Domain\Push::saveServiceAccount($cid, json_encode(['type' => 'service_account', 'project_id' => 'meridian-test', 'private_key' => $pem,
+        'client_email' => 'push@meridian-test.iam.gserviceaccount.com', 'token_uri' => 'https://oauth2.googleapis.com/token']));
+    Settings::set($cid, 'push.client', json_encode(['api_key' => 'AIzaTest', 'app_id' => '1:42:android:abc', 'project_id' => 'meridian-test', 'sender_id' => '42']));
+    $calls = [];
+    \Meridian\Domain\Push::$transport = function ($m, $url, $h, $body) use (&$calls, $pem) {
+        $calls[] = $url;
+        if (str_contains($url, 'oauth2')) {
+            parse_str($body, $f);
+            [$hd, $cl, $sig] = explode('.', $f['assertion']);
+            $pub = openssl_pkey_get_details(openssl_pkey_get_private($pem))['key'];
+            $ok = openssl_verify("$hd.$cl", base64_decode(strtr($sig, '-_', '+/')), $pub, OPENSSL_ALGO_SHA256) === 1;
+            return $ok ? [200, '{"access_token":"ya29.test","expires_in":3600}'] : [400, '{"error":"invalid_grant"}'];
+        }
+        $msg = json_decode($body, true)['message'];
+        return $msg['token'] === 'gone-device' ? [404, '{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}'] : [200, '{"name":"x"}'];
+    };
+    $tokMa = $appLogin('ma@demo.test');
+    $tokLead = $appLogin('lead@demo.test');
+    [, $info] = $api('GET', '/info');
+    same('42', $info['push']['sender_id'], 'App bekommt Firebase-Konfiguration');
+    same(200, $api('POST', '/device', $tokMa, ['push_token' => 'device-ma', 'app_version' => '1.1.0'])[0]);
+    [, $abs] = $api('GET', '/absences', $tokMa);
+    $vacation = array_values(array_filter($abs['types'], fn($t) => $t['counts_vacation']))[0];
+    $start = (new DateTimeImmutable('monday next week'))->modify('+280 days')->format('Y-m-d');
+    $end = (new DateTimeImmutable($start))->modify('+2 days')->format('Y-m-d');
+    [$s, $r] = $api('POST', '/absences', $tokMa, ['type_id' => $vacation['id'], 'start' => $start, 'end' => $end, 'note' => 'Familie']);
+    same(200, $s, json_encode($r));
+    same('pending', $r['status']);
+    [, $inbox] = $api('GET', '/approvals', $tokLead);
+    $mine = array_values(array_filter($inbox['absences'], fn($a) => $a['id'] === $r['id']));
+    same(1, count($mine), 'Antrag bei der Teamleitung');
+    same(0, $api('GET', '/approvals', $tokMa)[1]['count'], 'Mitarbeiterin sieht keine Anträge');
+    same(422, $api('POST', '/approvals/absence/' . $r['id'], $tokMa, ['decision' => 'approve'])[0], 'eigener Antrag nicht freigebbar');
+    [$s, $d] = $api('POST', '/approvals/absence/' . $r['id'], $tokLead, ['decision' => 'approve', 'note' => 'Viel Spaß']);
+    same('approved', $d['status']);
+    [, $n] = $api('GET', '/notifications', $tokMa);
+    check($n['unread'] >= 1 && str_contains($n['items'][0]['title'], 'genehmigt'), 'Benachrichtigung in der App');
+    \Meridian\Domain\Push::$capture = null;
+    same(1, \Meridian\Domain\Push::flush(), 'Push gesendet');
+    check(count(array_filter($calls, fn($c) => str_contains($c, 'oauth2'))) === 1 && count(array_filter($calls, fn($c) => str_contains($c, 'fcm.googleapis.com/v1/projects/meridian-test'))) === 1, 'JWT-Anmeldung + FCM');
+    $sent = Db::one('SELECT body FROM hr_push_queue ORDER BY id DESC LIMIT 1');
+    check(!str_starts_with($sent['body'], 'Hallo'), 'ohne Anrede');
+    [, $n] = $api('POST', '/notifications/read', $tokMa, ['all' => true]);
+    same(0, $n['unread']);
+    // Gerät deinstalliert: Push-Token wird verworfen
+    $api('POST', '/device', $tokMa, ['push_token' => 'gone-device']);
+    \Meridian\Domain\Notify::user((int)$ma['id'], 'absence_rejected', ['period' => 'x', 'note' => ''], '/absences');
+    \Meridian\Domain\Push::flush();
+    same(null, Db::value('SELECT push_token FROM hr_api_tokens WHERE user_id = ? AND revoked_at IS NULL', [$ma['id']]), 'Token verworfen');
+    // Einmal-Links nie in App/Push
+    $before = (int)Db::value('SELECT COUNT(*) FROM hr_notifications WHERE user_id = ?', [$ma['id']]);
+    \Meridian\Domain\Notify::user((int)$ma['id'], 'password_reset', [], '/password/reset?token=abc', true);
+    same($before, (int)Db::value('SELECT COUNT(*) FROM hr_notifications WHERE user_id = ?', [$ma['id']]), 'kein Reset-Link in der App');
+    \Meridian\Domain\Push::$transport = null;
+    foreach (['push.client', 'push.service_account', 'push.access_token'] as $k) {
+        Settings::set($cid, $k, '');
+    }
+});
+$test('App: Spesen mit Belegfoto, einreichen, freigeben', function () use ($api, $appLogin, $userBy) {
+    $tokMa = $appLogin('ma@demo.test');
+    $tokLead = $appLogin('lead@demo.test');
+    [$s, $rep] = $api('POST', '/expenses', $tokMa, ['title' => 'Kundentermin Hamburg']);
+    same(200, $s, json_encode($rep));
+    check($rep['editable'] && $rep['status'] === 'draft', 'Entwurf');
+    $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    [$s, $rep] = $api('POST', '/expenses/' . $rep['id'] . '/items', $tokMa, ['date' => gmdate('Y-m-d'), 'category' => 'transport',
+        'description' => 'Bahnticket', 'amount' => '89,90', 'receipt' => ['name' => 'beleg.png', 'data' => $png]]);
+    same(200, $s, json_encode($rep));
+    same(89.9, $rep['total']);
+    check($rep['items'][0]['has_receipt'], 'Beleg gespeichert');
+    same(422, $api('POST', '/expenses/' . $rep['id'] . '/items', $tokMa, ['date' => gmdate('Y-m-d'), 'description' => 'x', 'amount' => 0])[0], 'Betrag fehlt');
+    same('file.type_not_allowed', $api('POST', '/expenses/' . $rep['id'] . '/items', $tokMa, ['date' => gmdate('Y-m-d'), 'description' => 'x', 'amount' => 5,
+        'receipt' => ['name' => 'x.php', 'data' => base64_encode('<?php echo 1;')]])[1]['error'], 'kein PHP als Beleg');
+    [$s, $rep] = $api('POST', '/expenses/' . $rep['id'] . '/submit', $tokMa);
+    same('submitted', $rep['status']);
+    check(!$rep['editable'], 'nicht mehr änderbar');
+    [, $inbox] = $api('GET', '/approvals', $tokLead);
+    check(in_array($rep['id'], array_column($inbox['expenses'], 'id'), true), 'bei der Teamleitung');
+    same('approved', $api('POST', '/approvals/expense/' . $rep['id'], $tokLead, ['decision' => 'approve'])[1]['status']);
+    // fremde Abrechnung nicht sichtbar
+    same(404, $api('GET', '/expenses/' . $rep['id'], $appLogin('br@demo.test'))[0], 'Betriebsrat sieht keine Spesen');
+});
+$test('App: Module, Passwortwechsel meldet Geräte ab', function () use ($api, $appLogin, $userBy) {
+    $ma = $userBy('ma@demo.test');
+    $tok = $appLogin('ma@demo.test');
+    Settings::set((int)$ma['company_id'], 'module.expenses', '0');
+    [$s, $r] = $api('GET', '/expenses', $tok);
+    same(404, $s);
+    same('module_off', $r['error']);
+    Settings::set((int)$ma['company_id'], 'module.expenses', '1');
+    same(200, $api('GET', '/expenses', $tok)[0]);
+    \Meridian\Domain\Accounts::setPassword((int)$ma['id'], DemoSeeder::PASSWORD);
+    same(401, $api('GET', '/me', $tok)[0], 'nach Passwortwechsel abgemeldet');
+});
+
 // ---------- Ausführen ----------
 $failed = 0;
 foreach ($tests as $name => $fn) {
