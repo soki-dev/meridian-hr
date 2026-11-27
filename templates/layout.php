@@ -7,7 +7,7 @@ use Meridian\Domain\Inbox;
 use Meridian\Domain\Modules;
 
 $u = Auth::user();
-$path = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
+$path = request_path();
 $inboxCount = $u ? Inbox::count($u) : 0;
 $presence = $u && $u['employee_id'] ? Db::one('SELECT status FROM hr_presence WHERE employee_id = ?', [$u['employee_id']]) : null;
 $appName = $GLOBALS['config']['app_name'] ?? 'Meridian HR';
@@ -59,7 +59,7 @@ $active = function (string $href) use ($path): bool {
 };
 $flash = flash();
 ?><!doctype html>
-<html lang="<?= e(I18n::locale()) ?>">
+<html lang="<?= e(I18n::locale()) ?>" data-base="<?= e(base_path()) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -106,7 +106,7 @@ $flash = flash();
           </a>
         <?php endif; ?>
         <form method="post" action="/locale" class="inline">
-          <?= Csrf::field() ?><input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI'] ?? '/') ?>">
+          <?= Csrf::field() ?><input type="hidden" name="back" value="<?= e(request_path() . (($q = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_QUERY)) ? '?' . $q : '')) ?>">
           <button class="iconbtn" name="locale" value="<?= I18n::locale() === 'de' ? 'en' : 'de' ?>" title="Sprache / Language"><?= I18n::locale() === 'de' ? 'EN' : 'DE' ?></button>
         </form>
         <button class="iconbtn" type="button" data-theme-toggle title="<?= e(t('a11y.theme')) ?>" aria-label="<?= e(t('a11y.theme')) ?>"><span class="ico ico-contrast"></span></button>

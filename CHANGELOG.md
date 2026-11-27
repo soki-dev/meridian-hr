@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.0.1
+- **Installation im Unterordner** (z. B. `deine-domain.de/hr/`): Links, Formulare, Weiterleitungen, Mails, Cron-URL und Globus berücksichtigen jetzt den Ordner. Vorher endete eine solche Installation nach dem Assistenten auf einer 404-Seite.
+- Beim Update wird die gespeicherte Adresse (`base_url`) automatisch an den tatsächlichen Ordner angepasst.
+- Robuster bei Servern, die `/public/` oder `/index.php` in der Adresse weiterreichen.
+- Installer leert nach dem Entpacken den PHP-Cache (OPcache), damit sofort der neue Code läuft.
+
 ## 1.0.0
 Erste Version für den Produktivbetrieb.
 

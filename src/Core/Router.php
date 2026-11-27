@@ -25,8 +25,7 @@ final class Router
 
     public function dispatch(string $method, string $uri): void
     {
-        $path = rawurldecode(parse_url($uri, PHP_URL_PATH) ?: '/');
-        $path = rtrim($path, '/') ?: '/';
+        $path = request_path();
         $allowed = false;
         foreach ($this->routes as $r) {
             if (!preg_match($r['regex'], $path, $m)) {

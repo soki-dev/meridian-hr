@@ -21,8 +21,50 @@ function now(): string
     return gmdate('Y-m-d H:i:s');
 }
 
+/**
+ * Unterordner, in dem Meridian HR liegt (z. B. "/hr"), sonst "". Ermittelt aus dem Pfad des Skripts:
+ * /hr/public/index.php → /hr, /public/index.php → "", /index.php (Domain zeigt auf public/) → "".
+ */
+function base_path(): string
+{
+    static $base = null;
+    if ($base === null) {
+        $cfg = $GLOBALS['config']['base_path'] ?? null;
+        if (is_string($cfg)) {
+            $base = rtrim($cfg, '/');
+        } else {
+            $dir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/')));
+            $dir = preg_replace('#/public$#', '', rtrim($dir, '/'));
+            $base = ($dir === '' || $dir === '.' || $dir === '/') ? '' : $dir;
+        }
+    }
+    return $base;
+}
+
+/** Pfad der Anfrage ohne Unterordner und ohne „/public“ (für Routen und Menü). */
+function request_path(): string
+{
+    $path = rawurldecode(parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+    $base = base_path();
+    if ($base !== '' && ($path === $base || str_starts_with($path, $base . '/'))) {
+        $path = substr($path, strlen($base));
+    }
+    $path = preg_replace('#^/public(?=/|$)#', '', $path);
+    $path = preg_replace('#^/index\.php(?=/|$)#', '', $path);
+    return rtrim($path, '/') ?: '/';
+}
+
+/** Interner Link mit Unterordner. */
+function url(string $path = '/'): string
+{
+    return base_path() . '/' . ltrim($path, '/');
+}
+
 function redirect(string $to): never
 {
+    if (str_starts_with($to, '/') && !str_starts_with($to, '//')) {
+        $to = base_path() . $to;
+    }
     header('Location: ' . $to, true, 303);
     exit;
 }
@@ -117,6 +159,10 @@ function absolute_url(string $path = '/'): string
     if ($base === '' && isset($_SERVER['HTTP_HOST'])) {
         $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
         $base = ($https ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'];
+    }
+    // Unterordner ergänzen, falls die konfigurierte Adresse ihn nicht enthält
+    if (base_path() !== '' && (parse_url($base, PHP_URL_PATH) ?? '') === '') {
+        $base .= base_path();
     }
     return $base . '/' . ltrim($path, '/');
 }

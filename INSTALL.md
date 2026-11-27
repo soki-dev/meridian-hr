@@ -13,7 +13,7 @@ Du brauchst nur zwei Dateien aus dem Ordner `dist/`:
 2. **Datenbank anlegen** (*Datenbanken und Webspace* → *Datenbankverwaltung* → *Datenbank anlegen*).
    Notiere **Datenbankname** (z. B. `DB1234567`), **Benutzer** (z. B. `U1234567`), **Passwort** und den **Server** (meist `rdbms.strato.de`).
 3. **Domain oder Subdomain** wählen, z. B. `hr.deine-firma.de`, und einen eigenen Ordner als Ziel einstellen (z. B. `/meridian-hr`).
-   Meridian HR muss im **Hauptverzeichnis** dieser (Sub-)Domain liegen.
+   Ab Version 1.0.1 geht auch ein Unterordner einer bestehenden Domain, z. B. `deine-firma.de/hr/`.
 4. **SSL** für diese (Sub-)Domain aktivieren (bei Strato inklusive), damit Passwörter verschlüsselt übertragen werden.
 5. Optional, aber empfohlen: ein **E-Mail-Postfach** für den Versand anlegen, z. B. `hr@deine-firma.de`.
 
@@ -80,4 +80,6 @@ Hochgeladene Dateien liegen in `storage/uploads/` – diesen Ordner zusätzlich 
 | Seite zeigt „Kurze Wartung“ | Ein Update wurde abgebrochen: `install.php` erneut öffnen oder `storage/maintenance.flag` per FTP löschen |
 | Testmail schlägt fehl | Postfach-Adresse als Benutzer, Passwort des Postfachs, Port 465 + SSL oder 587 + STARTTLS |
 | Leere Seite / 500 | PHP-Version prüfen (mind. 8.1); `mod_rewrite` muss aktiv sein (bei Strato Standard) |
+| 404-Seite direkt nach der Installation (Version 1.0.0 im Unterordner) | Paket 1.0.1 + neue `install.php` in denselben Ordner hochladen und `install.php` öffnen → Update |
+| Assistent zeigt nach dem Hochladen noch die alte Version (oben rechts „Assistent x.y.z“) | Der Server hält PHP-Dateien kurz im Cache: 1–2 Minuten warten und die Seite neu laden |
 | `install.php` liegt noch im Ordner | Per FTP löschen – solange sie da ist, zeigt die Verwaltung eine Warnung |

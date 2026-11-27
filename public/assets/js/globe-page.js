@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   var T = JSON.parse(document.getElementById('globe-i18n').textContent);
+  var BASE = document.documentElement.getAttribute('data-base') || '';
   var cs = getComputedStyle(document.documentElement);
   var statusColor = function (s) { return cs.getPropertyValue('--st-' + s).trim() || '#888'; };
   var STATUSES = ['office', 'home', 'client', 'travel', 'break'];
@@ -169,7 +170,7 @@
     var people = sel.people.filter(function (p) { return personMatches(p, q); });
     people.forEach(function (p) {
       var name = el('div', { class: 'person__name' }, [
-        p.profile ? el('a', { href: '/employees/' + p.id, text: p.name }) : el('span', { text: p.name }),
+        p.profile ? el('a', { href: BASE + '/employees/' + p.id, text: p.name }) : el('span', { text: p.name }),
         p.me ? el('span', { class: 'tag tag--current', text: T.me }) : null,
         pill(p.status, T.place[p.status] || p.status)
       ]);
@@ -182,7 +183,7 @@
     });
     if (sel.jobs) {
       items.push(el('li', {}, [el('span', { class: 'pill pill--sm pill--jobs' }, [el('span', { class: 'dot' }), sel.jobs.seats + ' ' + T.openJobs]), ' ',
-        el('a', { href: '/karriere?location=' + sel.key.slice(4), target: '_blank', rel: 'noopener', text: T.careerLink + ' ↗' })]));
+        el('a', { href: BASE + '/karriere?location=' + sel.key.slice(4), target: '_blank', rel: 'noopener', text: T.careerLink + ' ↗' })]));
     }
     sel.trips.forEach(function (t) {
       items.push(el('li', {}, [pill('travel', t.count + ' ' + T.tripsToday)].concat(t.people.map(function (p) {
@@ -218,7 +219,7 @@
   document.addEventListener('themechange', function () { cs = getComputedStyle(document.documentElement); if (data) update(); });
 
   function load() {
-    return fetch('/api/globe', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    return fetch(BASE + '/api/globe', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (d) {
         var first = !data;
@@ -234,7 +235,7 @@
       })
       .catch(function () { /* nächster Versuch beim nächsten Intervall */ });
   }
-  fetch('/assets/data/land-110m.json').then(function (r) { return r.json(); }).then(function (rings) { globe.setLand(rings); });
+  fetch(BASE + '/assets/data/land-110m.json').then(function (r) { return r.json(); }).then(function (rings) { globe.setLand(rings); });
   load();
   setInterval(function () { if (!document.hidden) load(); }, 30000);
 })();

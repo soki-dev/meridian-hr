@@ -8,11 +8,18 @@ final class View
     public static function render(string $template, array $data = [], string $layout = 'layout'): void
     {
         $content = self::fetch($template, $data);
-        if ($layout === '') {
-            echo $content;
-            return;
+        $html = $layout === '' ? $content : self::fetch($layout, $data + ['content' => $content]);
+        echo self::withBase($html);
+    }
+
+    /** href="/…", src="/…", action="/…" bei Installation im Unterordner anpassen. */
+    public static function withBase(string $html): string
+    {
+        $base = base_path();
+        if ($base === '') {
+            return $html;
         }
-        echo self::fetch($layout, $data + ['content' => $content]);
+        return (string)preg_replace('#\b(href|src|action|formaction)="/(?!/)#', '$1="' . $base . '/', $html);
     }
 
     public static function fetch(string $template, array $data = []): string

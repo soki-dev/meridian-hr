@@ -11,7 +11,7 @@ declare(strict_types=1);
  * Danach sperrt und löscht sich der Assistent selbst.
  */
 
-const MI_VERSION = '1.0.0';
+const MI_VERSION = '1.0.1';
 const MI_MIN_PHP = '8.1.0';
 
 $MI_ROOT = __DIR__;
@@ -75,7 +75,8 @@ function mi_installed_version(string $root): ?string
 function mi_base_url(): string
 {
     $https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
-    return ($https ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
+    return ($https ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost') . ($dir === '.' ? '' : $dir);
 }
 
 function mi_is_local(): bool
@@ -99,12 +100,25 @@ function mi_checks(string $root): array
         ['Schreibrechte im Ordner', $w, 'Der Ordner, in dem install.php liegt, muss beschreibbar sein.', true],
         ['Paket gefunden' . ($zip ? ': ' . basename($zip['path']) : ''), $zip !== null || is_file($root . '/src/bootstrap.php'), 'Bitte meridian-hr-x.y.z.zip in denselben Ordner wie install.php hochladen.', true],
         ['HTTPS', ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https', 'Empfohlen: SSL-Zertifikat aktivieren (bei Strato kostenlos), damit Passwörter verschlüsselt übertragen werden.', false],
-        ['Im Hauptordner der Domain', in_array(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), ['/', '\\', '.'], true), 'Meridian HR muss im Hauptverzeichnis einer (Sub-)Domain liegen, z. B. hr.deine-firma.de.', false],
+        ['Ordner: ' . (in_array(dirname($_SERVER['SCRIPT_NAME'] ?? '/'), ['/', '\\', '.'], true) ? 'Hauptverzeichnis' : dirname($_SERVER['SCRIPT_NAME'])), true, '', false],
         ['zlib (komprimierte Sicherungen)', function_exists('gzopen'), 'Optional – sonst werden Sicherungen unkomprimiert gespeichert.', false],
     ];
 }
 
 /** Paket entpacken. $skip: Pfade/Präfixe, die nicht überschrieben werden. Gibt Liste der Dateien zurück. */
+/** OPcache (bei Strato aktiv) soll nach dem Entpacken sofort den neuen Code verwenden. */
+function mi_opcache_forget(?string $file = null): void
+{
+    if (!function_exists('opcache_invalidate')) {
+        return;
+    }
+    if ($file === null) {
+        function_exists('opcache_reset') && @opcache_reset();
+    } elseif (str_ends_with($file, '.php')) {
+        @opcache_invalidate($file, true);
+    }
+}
+
 function mi_extract(string $zipPath, string $root, array $skip): array
 {
     $z = new ZipArchive();
@@ -132,9 +146,11 @@ function mi_extract(string $zipPath, string $root, array $skip): array
         if ($data === false || file_put_contents($target, $data) === false) {
             throw new RuntimeException('Konnte nicht schreiben: ' . $name);
         }
+        mi_opcache_forget($target);
         $files[] = $name;
     }
     $z->close();
+    mi_opcache_forget();
     return $files;
 }
 
@@ -544,11 +560,21 @@ if ($mode === 'update') {
         }
     }
     if ($step === 'migrate' && !empty($S['update_user']) && !empty($S['update_pending'])) {
-        // Frischer Request: lädt garantiert den neuen Code
+        // Frischer Request: lädt den neuen Code (OPcache vorsorglich leeren)
+        mi_opcache_forget();
         try {
             $loadApp();
             meridian_boot($config);
             $ran = \Meridian\Core\Db::migrateAll($MI_ROOT . '/database/migrations');
+            // Adresse in der Konfiguration an den tatsächlichen Ordner anpassen (Unterordner-Installationen)
+            $detected = mi_base_url();
+            if (($config['base_url'] ?? '') !== $detected && parse_url($detected, PHP_URL_HOST) === parse_url((string)($config['base_url'] ?? $detected), PHP_URL_HOST)) {
+                $cfgText = (string)file_get_contents($configFile);
+                $new = preg_replace("#'base_url' => '[^']*'#", "'base_url' => " . var_export($detected, true), $cfgText, 1, $count);
+                if ($count === 1 && file_put_contents($configFile, $new) !== false) {
+                    $config['base_url'] = $detected;
+                }
+            }
             foreach (\Meridian\Core\Db::all('SELECT id FROM hr_companies') as $c) {
                 \Meridian\Domain\Defaults::install((int)$c['id']); // neue Standardinhalte ergänzen, Vorhandenes bleibt
             }

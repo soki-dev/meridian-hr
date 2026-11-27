@@ -39,6 +39,10 @@ trait Concerns
         $host = parse_url($ref, PHP_URL_HOST);
         if ($path && (!$host || $host === ($_SERVER['HTTP_HOST'] ?? '') || str_starts_with((string)($_SERVER['HTTP_HOST'] ?? ''), $host))) {
             $q = parse_url($ref, PHP_URL_QUERY);
+            $base = base_path();
+            if ($base !== '' && ($path === $base || str_starts_with($path, $base . '/'))) {
+                $path = substr($path, strlen($base)) ?: '/'; // redirect() ergänzt den Unterordner
+            }
             redirect($path . ($q ? '?' . $q : ''));
         }
         redirect($fallback);

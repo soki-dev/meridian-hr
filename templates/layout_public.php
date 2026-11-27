@@ -15,7 +15,7 @@
     <span><?= e(preg_replace('/\s*\(Demo\)$/', '', $company['name'] ?? '')) ?> · <?= e(t('career.title')) ?></span>
   </a>
   <form method="post" action="/locale" class="inline">
-    <?= Csrf::field() ?><input type="hidden" name="back" value="<?= e($_SERVER['REQUEST_URI'] ?? '/karriere') ?>">
+    <?= Csrf::field() ?><input type="hidden" name="back" value="<?= e(request_path() . (($q = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_QUERY)) ? '?' . $q : '')) ?>">
     <button class="iconbtn" name="locale" value="<?= I18n::locale() === 'de' ? 'en' : 'de' ?>"><?= I18n::locale() === 'de' ? 'EN' : 'DE' ?></button>
   </form>
 </header>

@@ -22,7 +22,8 @@ if (is_file(dirname(__DIR__) . '/storage/maintenance.flag')) {
 }
 // Noch nicht installiert: zum Installer
 if (!is_file(dirname(__DIR__) . '/config/config.php') && is_file(dirname(__DIR__) . '/install.php')) {
-    header('Location: /install.php', true, 302);
+    $installBase = preg_replace('#/public$#', '', rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/'));
+    header('Location: ' . ($installBase === '.' ? '' : $installBase) . '/install.php', true, 302);
     exit;
 }
 
@@ -228,7 +229,7 @@ if ($me = Auth::user()) {
         redirect('/login');
     }
     $_SESSION['last_seen'] = time();
-    $reqPath = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
+    $reqPath = request_path();
     if (!(int)$me['totp_enabled'] && \Meridian\Domain\Accounts::twoFactorRequired((int)$me['company_id'], $me['role'])
         && !str_starts_with($reqPath, '/account') && !in_array($reqPath, ['/logout', '/locale'], true)) {
         flash(t('2fa.required_notice'), 'warn');
@@ -237,7 +238,7 @@ if ($me = Auth::user()) {
 }
 
 // Abgeschaltete Module: Seiten nicht erreichbar
-$path = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/', '/') ?: '/';
+$path = request_path();
 $moduleCompany = (int)(Auth::user()['company_id'] ?? 0) ?: (int)($config['public_company_id'] ?? 0) ?: (int)\Meridian\Core\Db::value('SELECT MIN(id) FROM hr_companies');
 if ($moduleCompany && \Meridian\Domain\Modules::blocks($moduleCompany, $path)) {
     \Meridian\Core\View::error(404);
